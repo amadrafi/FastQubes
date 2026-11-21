@@ -10,13 +10,17 @@ Models run on-device with **Apple Core ML** (target: MacBook Pro M2, Neural Engi
 
 ## Roadmap
 
-| Stage | Goal | Status |
+| Phase | Goal | Status |
 |------|------|--------|
-| 1. Cube detection + state scan | Detect cube faces in real time (classical, no ML) and reconstruct the full legal state from a 6-face scan; works on **stickerless** cubes | **Done (v1)** |
-| 2. Live state tracking | Keep the state updated without a full rescan; Core ML models where classical methods struggle | Planned |
-| 3. Turn detection | Recognise moves in standard notation (`R U R' U'`, wide moves, slices, rotations) | Planned |
-| 4. Solve analytics | Split solves into phases (e.g. Cross / F2L / OLL / PLL), measure TPS, pauses and recognition time | Planned |
-| 5. Training tool | Show users where they are fast or slow and suggest what to practise | Planned |
+| 0. Foundations | Clip recording, replayable evaluation, ML environment | In progress |
+| 1. Learned detection + pose | Find the cube at any size and angle; Core ML models trained on synthetic data | Next |
+| 2. Face reconstruction | Free-form scan to a full legal state | Planned |
+| 3. Turn tracking | Timestamped moves in standard notation, solved detection | Planned |
+| 4. CFOP analytics | Cross / F2L / OLL / PLL split with times, TPS and pauses | Planned |
+| 5. Replay viewer | Rewatch a solve on a digital cube with a stage timeline | Planned |
+| 6. Native app | SwiftUI + Core ML macOS app | Planned |
+
+A classical (no-ML) detector and guided scan exist as the baseline ([`docs/PHASE1.md`](docs/PHASE1.md)).
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for more detail.
 
@@ -27,7 +31,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for more detail.
 ```
 ML-Cube/
 ├── src/mlcube/
-│   ├── capture/      # Webcam access and frame streaming
+│   ├── capture/      # Webcam streaming, clip recording and playback
 │   ├── detection/    # cube.py (whole-cube detector + tracker), face.py (3x3 face finder)
 │   ├── state/        # cube.py (54-facelet model + moves), inference.py (legal-state
 │   │                 #   inference), scanner.py (guided 6-face scan)
@@ -52,21 +56,28 @@ ML-Cube/
 Requirements: macOS on Apple Silicon, Python 3.11+, a webcam.
 
 ```bash
-# 1. Create and activate a virtual environment
-python3 -m venv .venv
+# 1. Create the environment (Python 3.12) and install everything
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -e ".[dev,solver,ml]"
 source .venv/bin/activate
 
-# 2. Install the package with dev tools
-pip install -e ".[dev]"
+# 2. List cameras with the frame rate each really delivers
+python scripts/camera_probe.py
 
-# 3. Check the webcam works (press q to quit)
-python scripts/webcam_preview.py --camera 0
-
-# 4. Run the tests
+# 3. Run the tests
 pytest
 ```
 
-### Phase 1: live cube detection overlay
+### Record clips and measure a detector
+
+```bash
+python scripts/record_session.py --camera 0 --tag near
+python scripts/evaluate.py data/raw/<date> --detector classical
+```
+
+See [`docs/PHASE0.md`](docs/PHASE0.md) for camera setup and which clips to record.
+
+### Classical baseline: live cube detection overlay
 
 ```bash
 python scripts/detect_cube.py          # add --debug to start with the debug view
@@ -76,7 +87,7 @@ Draws a box around the cube whenever one is in frame, at any angle.
 Keys: `d` debug view (colour-class mask + why each region was accepted or rejected) ·
 `p` save the raw frame to `data/raw/debug/` · `q` quit.
 
-### Phase 1: scan a cube
+### Classical baseline: scan a cube
 
 ```bash
 pip install -e ".[solver]"      # optional: prints a kociemba solution after the scan
