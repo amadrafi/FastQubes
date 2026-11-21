@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+
+# Environment
+.env
+
+# Data (keep folder structure only)
+data/**
+!data/README.md
+!data/*/
+!data/*/.gitkeep
+
+# Models / training outputs
+models/**
+!models/README.md
+*.mlpackage/
+*.mlmodel
+*.pt
+*.onnx
+runs/
+wandb/
