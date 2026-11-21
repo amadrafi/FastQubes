@@ -74,3 +74,53 @@ def render_face(
 
 def face_strings(state: str) -> dict[str, str]:
     return {f: state[9 * i : 9 * i + 9] for i, f in enumerate(FACES)}
+
+
+def _draw_grid_face(img, colours, quad, seam=2):
+    """Fill a 3x3 grid inside a parallelogram given by origin and two edge vectors."""
+    o, u, v = (np.asarray(p, float) for p in quad)
+    for i, c in enumerate(colours):
+        r, col = divmod(i, 3)
+        p0 = o + u * col / 3 + v * r / 3
+        pts = np.array([p0, p0 + u / 3, p0 + u / 3 + v / 3, p0 + v / 3], np.int32)
+        cv2.fillConvexPoly(img, pts, FACE_BGR[c])
+        cv2.polylines(img, [pts], True, (25, 25, 25), seam)
+
+
+def render_cube(
+    state: str,
+    size: tuple[int, int] = (720, 1280),
+    centre: tuple[int, int] = (640, 380),
+    edge: int = 150,
+    seed: int = 0,
+    distractor: bool = False,
+) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+    """Corner view of a cube showing U, F and R. Returns (image, true bbox)."""
+    rng = np.random.default_rng(seed)
+    h, w = size
+    img = np.clip(rng.normal(95, 8, (h, w, 3)), 0, 255).astype(np.uint8)
+    if distractor:  # a skin-toned 'hand' with a smooth shading gradient
+        yy, xx = np.mgrid[0:h, 0:w]
+        mask = ((xx - 250) / 140) ** 2 + ((yy - 500) / 200) ** 2 < 1
+        shade = (0.75 + 0.25 * (xx - 110) / 280).clip(0.6, 1.0)
+        skin = np.stack([110 * shade, 150 * shade, 215 * shade], -1).astype(np.uint8)
+        img[mask] = skin[mask]
+
+    cx, cy = centre
+    e = edge
+    right = np.array([0.87 * e, 0.5 * e])
+    left = np.array([-0.87 * e, 0.5 * e])
+    down = np.array([0, e])
+    top = np.array([cx, cy - e])  # back corner of the top face
+    front = top + right + left  # front-top corner
+    f = face_strings(state)
+    # U: seen from above, B edge at the back
+    _draw_grid_face(img, f["U"], (top + left, -left, right))
+    # F: front-left face; R: front-right face
+    _draw_grid_face(img, f["F"], (front + left, -left, down))
+    _draw_grid_face(img, f["R"], (front, right, down))
+    pts = np.array([top, top + right, top + right + down, front + down, top + left + down,
+                    top + left])  # fmt: skip
+    x1, y1 = pts.min(0)
+    x2, y2 = pts.max(0)
+    return img, (int(x1), int(y1), int(x2), int(y2))

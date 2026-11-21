@@ -28,11 +28,12 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for more detail.
 ML-Cube/
 ├── src/mlcube/
 │   ├── capture/      # Webcam access and frame streaming
-│   ├── detection/    # Face detection (face.py: quad proposals + 3x3 grid check)
+│   ├── detection/    # cube.py (whole-cube detector + tracker), face.py (3x3 face finder)
 │   ├── state/        # cube.py (54-facelet model + moves), inference.py (legal-state
 │   │                 #   inference), scanner.py (guided 6-face scan)
 │   ├── moves/        # Move notation and turn detection
-│   └── analytics/    # Solve segmentation and training insights
+│   ├── analytics/    # Solve segmentation and training insights
+│   └── viz.py        # Live overlays and debug drawing
 ├── scripts/          # CLI entry points (preview, dataset capture, export)
 ├── tests/            # pytest suite
 ├── data/             # Datasets (contents git-ignored)
@@ -65,6 +66,16 @@ python scripts/webcam_preview.py --camera 0
 pytest
 ```
 
+### Phase 1: live cube detection overlay
+
+```bash
+python scripts/detect_cube.py          # add --debug to start with the debug view
+```
+
+Draws a box around the cube whenever one is in frame, at any angle.
+Keys: `d` debug view (colour-class mask + why each region was accepted or rejected) ·
+`p` save the raw frame to `data/raw/debug/` · `q` quit.
+
 ### Phase 1: scan a cube
 
 ```bash
@@ -73,7 +84,8 @@ python scripts/scan_cube.py
 ```
 
 Follow the on-screen hint for each face (order U R F D L B). Keys:
-`SPACE` capture face · `s` skip face (inferred) · `g` toggle guide box · `r` reset · `q` quit.
+`SPACE` capture face (once the status says STABLE) · `s` skip face (inferred) · `g` toggle guide box ·
+`d` debug view · `p` save frame · `r` reset · `q` quit.
 
 When all six faces are in, it prints the raw readings, the most likely **legal** state
 (Kociemba 54-char string), any stickers corrected or filled in from constraints, and

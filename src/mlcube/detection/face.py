@@ -4,21 +4,29 @@
 2. Verify each candidate by warping it flat and checking it splits into 9 internally
    uniform cells (a "grid score"). The largest candidate that passes wins.
 
+When a whole-cube detection is available, proposals are searched inside the cube's
+region (less background clutter) and the cube's own outline is added as a candidate,
+which is what a face held flat to the camera looks like.
+
 A fixed on-screen guide box can be used instead of proposals as a fallback.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 
+if TYPE_CHECKING:
+    from mlcube.detection.cube import CubeDetection
+
 WARP = 300  # side of the rectified face image, px
-CELL_PAD = 0.22  # fraction of each cell trimmed before sampling (avoids seams / edges)
-CELL_STD_MAX = 14.0  # per-cell LAB std above this = occluded / glare / not a cell
-GRID_STD_MAX = 10.0  # median cell std for a candidate to count as a face
-MIN_GOOD_CELLS = 7
+CELL_PAD = 0.25  # fraction of each cell trimmed before sampling (avoids seams / edges)
+CELL_STD_MAX = 18.0  # per-cell LAB std above this = occluded / glare / not a cell
+GRID_STD_MAX = 12.0  # median cell std for a candidate to count as a face
+MIN_GOOD_CELLS = 6
 
 
 @dataclass
@@ -36,13 +44,42 @@ class FaceSample:
 
     @property
     def is_face(self) -> bool:
-        return self.good.sum() >= MIN_GOOD_CELLS and float(np.median(self.std)) < GRID_STD_MAX
+        return not self.reject_reason
+
+    @property
+    def reject_reason(self) -> str:
+        """Empty if this looks like a face, else a short reason (for debug overlays)."""
+        n_good = int(self.good.sum())
+        if n_good < MIN_GOOD_CELLS:
+            return f"{n_good}/9 cells uniform"
+        med = float(np.median(self.std))
+        if med >= GRID_STD_MAX:
+            return f"median std {med:.0f}"
+        if _distinct_colours(self.lab) < 2 and not _looks_uniform_face(self.lab):
+            return "no colour contrast"
+        return ""
 
 
 @dataclass
 class FaceDetection:
     corners: np.ndarray  # (4, 2) float32: TL, TR, BR, BL in image pixels
     sample: FaceSample
+
+
+def _distinct_colours(lab: np.ndarray, tol: float = 20.0) -> int:
+    """Rough count of distinct colours among 9 cells."""
+    reps: list[np.ndarray] = []
+    for c in lab:
+        if all(np.linalg.norm(c - r) > tol for r in reps):
+            reps.append(c)
+    return len(reps)
+
+
+def _looks_uniform_face(lab: np.ndarray) -> bool:
+    """A solved face: all cells the same, saturated or bright (not a grey wall / shadow)."""
+    a, b = lab[:, 1] - 128, lab[:, 2] - 128
+    chroma = float(np.median(np.hypot(a, b)))
+    return chroma > 25 or float(np.median(lab[:, 0])) > 200
 
 
 # ---------- candidate face quads ----------
@@ -54,8 +91,10 @@ def order_corners(pts: np.ndarray) -> np.ndarray:
     )
 
 
-def quad_candidates(frame: np.ndarray, max_candidates: int = 12) -> list[np.ndarray]:
-    """Roughly square quadrilaterals, largest first."""
+def quad_candidates(
+    frame: np.ndarray, max_candidates: int = 12, min_area: float = 0.02
+) -> list[np.ndarray]:
+    """Roughly square quadrilaterals, largest first. ``min_area`` is a fraction of the frame."""
     h, w = frame.shape[:2]
     # Colour-aware edges: Canny on each LAB channel, OR-ed together. Grayscale
     # alone misses e.g. a blue face against a dark background (same brightness).
@@ -70,7 +109,7 @@ def quad_candidates(frame: np.ndarray, max_candidates: int = 12) -> list[np.ndar
     out = []
     for c in contours:
         area = cv2.contourArea(c)
-        if not (0.02 * h * w < area < 0.6 * h * w):
+        if not (min_area * h * w < area < 0.9 * h * w):
             continue
         hull = cv2.convexHull(c)
         approx = cv2.approxPolyDP(hull, 0.04 * cv2.arcLength(hull, True), True)
@@ -128,10 +167,35 @@ def sample_face(frame: np.ndarray, corners: np.ndarray) -> FaceSample:
     return FaceSample(np.array(labs), np.array(stds), np.array(bgrs))
 
 
-def detect_face(frame: np.ndarray, guide: bool = False) -> FaceDetection | None:
-    """Largest candidate whose 9 cells are mostly uniform, or None."""
-    candidates = [guide_box(frame)] if guide else quad_candidates(frame)
-    for q in candidates:  # sorted largest first
+def candidates_for(
+    frame: np.ndarray, guide: bool = False, cube: CubeDetection | None = None
+) -> list[np.ndarray]:
+    """Face candidates, most promising first."""
+    if guide:
+        return [guide_box(frame)]
+    if cube is None:
+        return quad_candidates(frame)
+    # Search inside the cube region (with margin), then fall back to its outline.
+    h, w = frame.shape[:2]
+    x1, y1, x2, y2 = cube.box
+    m = int(0.15 * max(x2 - x1, y2 - y1))
+    x1, y1, x2, y2 = max(0, x1 - m), max(0, y1 - m), min(w, x2 + m), min(h, y2 + m)
+    roi = frame[y1:y2, x1:x2]
+    cands = [q + np.float32([x1, y1]) for q in quad_candidates(roi, min_area=0.08)]
+    cands.append(cube.face_quad())
+    return cands
+
+
+def evaluate(frame: np.ndarray, candidates: list[np.ndarray]) -> list[FaceDetection]:
+    """Sample every candidate (used for debug overlays)."""
+    return [FaceDetection(q, sample_face(frame, q)) for q in candidates]
+
+
+def detect_face(
+    frame: np.ndarray, guide: bool = False, cube: CubeDetection | None = None
+) -> FaceDetection | None:
+    """First (largest) candidate whose 9 cells are mostly uniform, or None."""
+    for q in candidates_for(frame, guide, cube):
         sample = sample_face(frame, q)
         if sample.is_face:
             return FaceDetection(q, sample)
