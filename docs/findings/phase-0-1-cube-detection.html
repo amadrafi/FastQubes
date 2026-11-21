@@ -209,7 +209,7 @@ synthetic images it reached 0.994 mAP50. On the real clips it moved from 72.5% t
   </tbody>
 </table></div>
 <p>Scrambled cubes improved everywhere and false alarms fell sixfold, which is what the real backgrounds were for.
-The two weak clips did not move: <code>far_01</code> 46.8% &rarr; 42.7% and <code>hands_03</code> 57.2% &rarr; 67.1%.
+The two weak clips stayed weak: <code>far_01</code> went from 46.8% to 42.7% and <code>hands_03</code> from 57.2% to 67.1%.
 Both show a <b>solved</b> cube for most of their length. In those clips half the frames score below 0.2 while
 scrambled frames score above 0.7, so the model is leaning on the multi-colour pattern to recognise a cube.</p>
 <p>More solved states in v2 did not fix this because the rendered solved face still does not look like the real one.
