@@ -1,1 +1,1 @@
-"""Facelet colour classification and cube state model."""
+"""Cube state: facelet model and moves, legal-state inference, guided scanning."""

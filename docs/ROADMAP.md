@@ -1,12 +1,18 @@
 # Roadmap
 
-## Stage 1 — Cube detection
+## Stage 1 — Cube detection + state scan ✅ v1 (classical)
+Implemented without ML — see [PHASE1.md](PHASE1.md). Remaining ideas:
+- Handle faces held at ~45° (corner ordering assumes roughly upright).
+- Use the scan's colour references for live tracking in later stages.
+
+### Learned detector (optional upgrade)
 - Capture a varied dataset (lighting, backgrounds, hands, angles, scrambled vs solved, stickered + stickerless).
 - Label bounding boxes (and optionally the visible corner keypoints for pose).
 - Train a small detector (e.g. YOLO-nano class) and export to Core ML.
 - Target: real-time (≥30 FPS) on M2 at 720p/1080p input.
 
-## Stage 2 — State reconstruction
+## Stage 2 — Live state tracking
+(Colour classification and legal-state inference already shipped in Stage 1.)
 - Rectify each visible face from the detected pose into a 3×3 facelet grid.
 - Classify facelet colours robustly under varying lighting (stickerless plastic differs from stickers).
 - Infer unseen facelets probabilistically using cube constraints: each corner/edge is a valid piece, each colour appears 9 times, piece parity/orientation rules.

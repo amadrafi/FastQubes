@@ -23,8 +23,15 @@ def main() -> None:
             now = frame.timestamp
             fps = 0.9 * fps + 0.1 * (1.0 / max(now - last, 1e-6))
             last = now
-            cv2.putText(frame.image, f"{fps:5.1f} FPS", (20, 40),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
+            cv2.putText(
+                frame.image,
+                f"{fps:5.1f} FPS",
+                (20, 40),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1.0,
+                (0, 255, 0),
+                2,
+            )
             cv2.imshow("ML-Cube preview", frame.image)
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break

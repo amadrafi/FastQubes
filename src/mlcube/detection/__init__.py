@@ -1,1 +1,1 @@
-"""Cube detector (Core ML inference wrapper)."""
+"""Cube face detection (classical: quad proposals + 3x3 grid verification)."""

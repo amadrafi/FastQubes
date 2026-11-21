@@ -12,8 +12,8 @@ Models run on-device with **Apple Core ML** (target: MacBook Pro M2, Neural Engi
 
 | Stage | Goal | Status |
 |------|------|--------|
-| 1. Cube detection | Locate the cube in each webcam frame (bounding box / keypoints) in real time | Planned |
-| 2. State reconstruction | Classify visible facelet colours and infer hidden ones from piece constraints; must work on **stickerless** cubes | Planned |
+| 1. Cube detection + state scan | Detect cube faces in real time (classical, no ML) and reconstruct the full legal state from a 6-face scan; works on **stickerless** cubes | **Done (v1)** |
+| 2. Live state tracking | Keep the state updated without a full rescan; Core ML models where classical methods struggle | Planned |
 | 3. Turn detection | Recognise moves in standard notation (`R U R' U'`, wide moves, slices, rotations) | Planned |
 | 4. Solve analytics | Split solves into phases (e.g. Cross / F2L / OLL / PLL), measure TPS, pauses and recognition time | Planned |
 | 5. Training tool | Show users where they are fast or slow and suggest what to practise | Planned |
@@ -28,8 +28,9 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for more detail.
 ML-Cube/
 ├── src/mlcube/
 │   ├── capture/      # Webcam access and frame streaming
-│   ├── detection/    # Cube detector (Core ML inference wrapper)
-│   ├── state/        # Facelet colour classification + cube state model
+│   ├── detection/    # Face detection (face.py: quad proposals + 3x3 grid check)
+│   ├── state/        # cube.py (54-facelet model + moves), inference.py (legal-state
+│   │                 #   inference), scanner.py (guided 6-face scan)
 │   ├── moves/        # Move notation and turn detection
 │   └── analytics/    # Solve segmentation and training insights
 ├── scripts/          # CLI entry points (preview, dataset capture, export)
@@ -64,6 +65,20 @@ python scripts/webcam_preview.py --camera 0
 pytest
 ```
 
+### Phase 1: scan a cube
+
+```bash
+pip install -e ".[solver]"      # optional: prints a kociemba solution after the scan
+python scripts/scan_cube.py
+```
+
+Follow the on-screen hint for each face (order U R F D L B). Keys:
+`SPACE` capture face · `s` skip face (inferred) · `g` toggle guide box · `r` reset · `q` quit.
+
+When all six faces are in, it prints the raw readings, the most likely **legal** state
+(Kociemba 54-char string), any stickers corrected or filled in from constraints, and
+which stickers are worth double-checking. See [`docs/PHASE1.md`](docs/PHASE1.md) for how it works.
+
 To collect training frames for the detector:
 
 ```bash
@@ -97,7 +112,8 @@ The `mlcube.moves.notation` module parses, inverts and formats these.
 - **OpenCV** – camera capture and image processing
 - **Core ML / coremltools** – on-device inference on the M2 Neural Engine
 - **PyTorch / Ultralytics** – training the detector before export to Core ML
-- **NumPy** – geometry and state maths
+- **NumPy / SciPy** – geometry, state maths, piece assignment
+- **kociemba** (optional) – two-phase solver for checking scanned states
 - **pytest, ruff** – testing and linting
 
 ---

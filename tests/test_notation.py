@@ -5,8 +5,15 @@ from mlcube.moves.notation import Move, format_sequence, invert_sequence, parse_
 
 @pytest.mark.parametrize(
     "token, base, turns",
-    [("R", "R", 1), ("U'", "U", 3), ("F2", "F", 2), ("Rw", "Rw", 1), ("r'", "Rw", 3),
-     ("M2", "M", 2), ("y", "y", 1)],
+    [
+        ("R", "R", 1),
+        ("U'", "U", 3),
+        ("F2", "F", 2),
+        ("Rw", "Rw", 1),
+        ("r'", "Rw", 3),
+        ("M2", "M", 2),
+        ("y", "y", 1),
+    ],
 )
 def test_parse(token, base, turns):
     m = Move.parse(token)
