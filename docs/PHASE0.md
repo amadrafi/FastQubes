@@ -15,9 +15,12 @@ coremltools) is installed there.
 
 ## Camera setup (Insta360 Link, monitor-mounted, looking down)
 
-- Select the **physical** camera, not "Insta360 Virtual Camera". The virtual camera from
-  Insta360 Link Controller is limited to 30 fps. `python scripts/camera_probe.py` lists every
-  camera with its name and the frame rate it really delivers.
+- Run `python scripts/camera_probe.py` first. It lists every camera with its index, name and
+  the frame rate it really delivers. Indices change when cameras are plugged in.
+- Measured on this machine (Insta360 Link 2C Pro, Link Controller running): the
+  **"Insta360 Virtual Camera"** delivers true 1920x1080 at 60 fps. The physical device entry
+  opens but returns no frames to OpenCV while Link Controller holds it, so use the virtual one.
+  With the camera unplugged the virtual camera still exists but only gives 30 fps.
 - In Insta360 Link Controller: turn off AI tracking, auto-framing and HDR; lock exposure, white
   balance and focus. Changing exposure or colour mid-solve breaks colour reading.
 - Use bright, even light. A short shutter is what keeps fast turns sharp.

@@ -22,9 +22,13 @@ from mlcube.detection.cube import CubeDetector
 SIZE_BINS = [(0.0, 0.1), (0.1, 0.2), (0.2, 0.35), (0.35, 1.01)]  # box height / frame height
 
 
-def build_detector(name: str):
+def build_detector(name: str, model: Path | None = None):
     if name == "classical":
         return CubeDetector()
+    if name == "learned":
+        from mlcube.detection.learned import DEFAULT_MODEL, LearnedCubeDetector
+
+        return LearnedCubeDetector(model or DEFAULT_MODEL)
     raise SystemExit(f"Unknown detector {name!r}")
 
 
@@ -60,14 +64,15 @@ def evaluate_clip(path: Path, detector, stride: int) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--detector", default="classical")
+    parser.add_argument("--detector", default="classical", choices=["classical", "learned"])
+    parser.add_argument("--model", type=Path, help="Core ML package for the learned detector")
     parser.add_argument("--stride", type=int, default=2, help="evaluate every Nth frame")
     args = parser.parse_args()
 
     clips = sorted(args.folder.glob("*.mp4"))
     if not clips:
         raise SystemExit(f"No .mp4 clips in {args.folder}")
-    detector = build_detector(args.detector)
+    detector = build_detector(args.detector, args.model)
     rows = [evaluate_clip(c, detector, args.stride) for c in clips]
 
     print(f"\n{'clip':<24}{'frames':>7}{'cam fps':>9}{'found':>8}{'flicker':>9}"
