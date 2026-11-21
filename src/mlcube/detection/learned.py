@@ -54,8 +54,11 @@ class LearnedCubeDetector:
                 "confidenceThreshold": self.confidence,
             }
         )
-        scores = np.asarray(out["confidence"]).reshape(-1)
         boxes = np.asarray(out["coordinates"]).reshape(-1, 4)  # cx, cy, w, h in 0..1
+        if len(boxes) == 0:
+            return []
+        # One row per box, one column per class slot; only the cube class is ever used.
+        scores = np.asarray(out["confidence"]).reshape(len(boxes), -1).max(1)
         h, w = frame.shape[:2]
         found = []
         for i in np.argsort(-scores):
