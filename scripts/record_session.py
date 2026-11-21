@@ -39,49 +39,53 @@ def main() -> None:
     started = 0.0
     fps, last = 0.0, time.monotonic()
 
-    with Webcam(args.camera, args.width, args.height, args.fps) as cam:
-        w, h = cam.actual_resolution
-        print(f"Camera {args.camera}: {w}x{h}, requested {args.fps} fps")
-        for frame in cam.frames():
-            if writer is not None:
-                writer.write(frame.image, frame.timestamp)
-
-            fps = 0.9 * fps + 0.1 / max(frame.timestamp - last, 1e-6)
-            last = frame.timestamp
-
-            # Preview at half size every other frame: drawing must not slow capture.
-            if frame.index % 2 == 0:
-                view = cv2.resize(frame.image, None, fx=0.5, fy=0.5)
+    try:
+        with Webcam(args.camera, args.width, args.height, args.fps) as cam:
+            w, h = cam.actual_resolution
+            print(f"Camera {args.camera}: {w}x{h}, requested {args.fps} fps")
+            for frame in cam.frames():
                 if writer is not None:
-                    text = f"REC {tag}  {frame.timestamp - started:5.1f}s"
-                    y = label(view, text, (10, 10), RED, 0.7, 2)
-                else:
-                    y = label(view, f"ready - next clip: {tag}", (10, 10), GREEN, 0.7, 2)
-                label(view, f"{w}x{h}  {fps:4.1f} fps", (10, y + 4),
-                      GREEN if fps > 0.9 * args.fps else ORANGE, 0.5)  # fmt: skip
-                label(view, "SPACE start/stop | t new tag | q quit",
-                      (10, view.shape[0] - 34), scale=0.5)  # fmt: skip
-                cv2.imshow("ML-Cube - record", view)
+                    writer.write(frame.image, frame.timestamp)
 
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord(" "):
-                if writer is None:
-                    meta = {"tag": tag, "width": w, "height": h, "requested_fps": args.fps}
-                    writer = ClipWriter(next_clip_path(folder, tag), args.fps, meta)
-                    started = frame.timestamp
-                else:
-                    path = writer.close()
-                    print(f"saved {path}  ({len(writer.timestamps)} frames, "
-                          f"{writer.dropped} dropped by writer)")  # fmt: skip
-                    writer = None
-            elif key == ord("t") and writer is None:
-                tag = input("tag for next clips: ").strip() or tag
-            elif key == ord("q"):
-                break
+                fps = 0.9 * fps + 0.1 / max(frame.timestamp - last, 1e-6)
+                last = frame.timestamp
 
-    if writer is not None:
-        print("saved", writer.close())
-    cv2.destroyAllWindows()
+                # Preview at half size every other frame: drawing must not slow capture.
+                if frame.index % 2 == 0:
+                    view = cv2.resize(frame.image, None, fx=0.5, fy=0.5)
+                    if writer is not None:
+                        text = f"REC {tag}  {frame.timestamp - started:5.1f}s"
+                        y = label(view, text, (10, 10), RED, 0.7, 2)
+                    else:
+                        y = label(view, f"ready - next clip: {tag}", (10, 10), GREEN, 0.7, 2)
+                    label(view, f"{w}x{h}  {fps:4.1f} fps", (10, y + 4),
+                          GREEN if fps > 0.9 * args.fps else ORANGE, 0.5)  # fmt: skip
+                    label(view, "SPACE start/stop | t new tag | q quit",
+                          (10, view.shape[0] - 34), scale=0.5)  # fmt: skip
+                    cv2.imshow("ML-Cube - record", view)
+
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord(" "):
+                    if writer is None:
+                        meta = {"tag": tag, "width": w, "height": h, "requested_fps": args.fps}
+                        writer = ClipWriter(next_clip_path(folder, tag), args.fps, meta)
+                        started = frame.timestamp
+                    else:
+                        path = writer.close()
+                        print(f"saved {path}  ({len(writer.timestamps)} frames, "
+                              f"{writer.dropped} dropped by writer)")  # fmt: skip
+                        writer = None
+                elif key == ord("t") and writer is None:
+                    tag = input("tag for next clips: ").strip() or tag
+                elif key == ord("q"):
+                    break
+    except KeyboardInterrupt:
+        pass  # Ctrl+C: still finalise the clip below
+    finally:
+        # An unfinalised .mp4 is unreadable, so always close the clip.
+        if writer is not None:
+            print("saved", writer.close())
+        cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":

@@ -75,5 +75,5 @@ recorded video side by side, per-stage time table.
 SwiftUI macOS app (AVFoundation, Core ML, SceneKit). Models and the `SolveRecord` format carry over.
 
 ## Earlier work
-The classical (no-ML) detector and guided six-face scan are described in [PHASE1.md](PHASE1.md).
+The classical (no-ML) detector and guided six-face scan are described in [CLASSICAL.md](CLASSICAL.md).
 They remain as the baseline; the state model and legal-state inference are reused unchanged.

@@ -20,7 +20,7 @@ Models run on-device with **Apple Core ML** (target: MacBook Pro M2, Neural Engi
 | 5. Replay viewer | Rewatch a solve on a digital cube with a stage timeline | Planned |
 | 6. Native app | SwiftUI + Core ML macOS app | Planned |
 
-A classical (no-ML) detector and guided scan exist as the baseline ([`docs/PHASE1.md`](docs/PHASE1.md)).
+A classical (no-ML) detector and guided scan exist as the baseline ([`docs/CLASSICAL.md`](docs/CLASSICAL.md)).
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for more detail.
 
@@ -100,7 +100,7 @@ Follow the on-screen hint for each face (order U R F D L B). Keys:
 
 When all six faces are in, it prints the raw readings, the most likely **legal** state
 (Kociemba 54-char string), any stickers corrected or filled in from constraints, and
-which stickers are worth double-checking. See [`docs/PHASE1.md`](docs/PHASE1.md) for how it works.
+which stickers are worth double-checking. See [`docs/CLASSICAL.md`](docs/CLASSICAL.md) for how it works.
 
 To collect training frames for the detector:
 

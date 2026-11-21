@@ -23,6 +23,7 @@ class Webcam:
     def __init__(self, camera: int = 0, width: int = 1920, height: int = 1080, fps: int = 60):
         self.camera = camera
         self.width, self.height, self.fps = width, height, fps
+        self.read_timeout = 3.0  # seconds without a frame before the stream is considered dead
         self._cap: cv2.VideoCapture | None = None
 
     def __enter__(self) -> Webcam:
@@ -57,9 +58,23 @@ class Webcam:
     def frames(self) -> Iterator[Frame]:
         assert self._cap is not None, "Call open() first"
         index = 0
+        failed_since: float | None = None
         while True:
             ok, image = self._cap.read()
             if not ok:
-                break
+                # Cameras often return nothing while warming up, and can drop a read
+                # mid-stream. Only give up after a sustained outage.
+                now = time.monotonic()
+                failed_since = failed_since or now
+                if now - failed_since > self.read_timeout:
+                    if index == 0:
+                        raise RuntimeError(
+                            f"Camera {self.camera} opened but delivered no frames. "
+                            "Run scripts/camera_probe.py to find a working index."
+                        )
+                    break
+                time.sleep(0.01)
+                continue
+            failed_since = None
             yield Frame(image=image, timestamp=time.monotonic(), index=index)
             index += 1

@@ -73,7 +73,14 @@ def main() -> None:
     if not clips:
         raise SystemExit(f"No .mp4 clips in {args.folder}")
     detector = build_detector(args.detector, args.model)
-    rows = [evaluate_clip(c, detector, args.stride) for c in clips]
+    rows = []
+    for clip in clips:
+        try:
+            rows.append(evaluate_clip(clip, detector, args.stride))
+        except RuntimeError as err:  # e.g. a recording that was never finalised
+            print(f"skipped {clip.name}: {err}")
+    if not rows:
+        raise SystemExit("No readable clips")
 
     print(f"\n{'clip':<24}{'frames':>7}{'cam fps':>9}{'found':>8}{'flicker':>9}"
           f"{'size':>7}{'ms':>7}")  # fmt: skip

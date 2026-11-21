@@ -1,4 +1,4 @@
-# Phase 1: classical cube detection and state scan
+# Classical baseline: cube detection and state scan
 
 No training data or ML model is needed. It works on stickerless and stickered cubes.
 
