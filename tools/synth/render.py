@@ -132,6 +132,10 @@ class Scene:
                     for f in FACES:
                         obj.data.materials.append(self.face_mats[f])
                     obj.data.materials.append(self.core_mat)
+                    # Cut-off piece corners leave the diamond-shaped dark gaps seen where
+                    # four pieces of a modern speedcube meet; edges themselves stay tight.
+                    corner = obj.modifiers.new("corner", "BEVEL")
+                    corner.affect, corner.segments = "VERTICES", 3
                     bevel = obj.modifiers.new("bevel", "BEVEL")
                     bevel.width, bevel.segments = 0.09, 4
                     normals = [tuple(int(round(c)) for c in p.normal) for p in obj.data.polygons]
@@ -166,10 +170,11 @@ class Scene:
         show = sample["has_cube"]
         for _, obj, _ in self.pieces:
             obj.modifiers["bevel"].width = sample["bevel"]
+            obj.modifiers["corner"].width = sample["corner"]
         state, turn = sample["state"], sample["turn"]
         for pos, obj, normals in self.pieces:
             obj.hide_render = not show
-            local = np.eye(4)
+            local = np.diag([sample["piece_scale"]] * 3 + [1.0])
             local[:3, 3] = pos
             if turn and int(np.dot(pos, turn["axis"])) == turn["layer"]:
                 local = _axis_rotation(turn["axis"], turn["angle"]) @ local
@@ -303,6 +308,17 @@ def _jitter_colours(rng) -> dict:
     return out
 
 
+def _piece_shape(rng) -> dict:
+    """Either evenly rounded pieces with visible seams, or tight seams with cut corners."""
+    if rng.random() < 0.6:  # modern speedcube: almost seamless faces, dark dots at corners
+        return {
+            "bevel": float(rng.uniform(0.012, 0.05)),
+            "corner": float(rng.uniform(0.12, 0.3)),
+            "piece_scale": float(rng.uniform(1.012, 1.03)),
+        }
+    return {"bevel": float(rng.uniform(0.08, 0.26)), "corner": 0.001, "piece_scale": 1.0}
+
+
 def _fingers(rng, R) -> list:
     """Capsules lying on the cube and leaving towards the bottom / sides of the image."""
     if rng.random() < 0.2:
@@ -393,7 +409,7 @@ def random_sample(rng, width: int, height: int) -> dict:
         "hfov": hfov, "K": K, "R": R, "t": t, "state": state, "turn": turn,
         "has_cube": bool(has_cube), "bbox": box.tolist(),
         "corners": project(CORNERS, R, t, K).tolist(),
-        "bevel": float(rng.uniform(0.08, 0.26)),  # sharp-edged to very rounded pieces
+        **_piece_shape(rng),
         "colours": _jitter_colours(rng), "roughness": float(rng.uniform(0.15, 0.6)),
         "fingers": _fingers(rng, R) if has_cube or rng.random() < 0.5 else [],
         "palm": palm, "skin": skin, "lights": lights,

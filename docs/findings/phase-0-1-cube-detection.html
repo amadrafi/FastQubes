@@ -193,8 +193,30 @@ and not limits of the model.</p>
   <figcaption>Synthetic set v2: 4,200 images.</figcaption>
 </figure>
 <!-- V2-RESULTS -->
-<div class="note"><b>Status.</b> v2 is rendering and the detector is being fine-tuned on v1 + v2 + real no-cube frames.
-The v1-versus-v2 comparison on the same clips will be added to this section when it finishes.</div>
+<h3>v2 result: a small gain, and a sharper diagnosis</h3>
+<p>The detector was fine-tuned for 8 epochs on v1 + v2 + the real no-cube frames (9,948 images). On held-out
+synthetic images it reached 0.994 mAP50. On the real clips it moved from 72.5% to 74.4%.</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>Tag</th><th>Frames</th><th>Learned v1</th><th>Learned v2</th></tr></thead>
+  <tbody>
+    <tr><td>near</td><td>1,405</td><td>87.9%</td><td>91.7%</td></tr>
+    <tr><td>far</td><td>1,307</td><td>54.1%</td><td class="low">50.6%</td></tr>
+    <tr><td>hands</td><td>2,545</td><td>78.0%</td><td>83.8%</td></tr>
+    <tr><td>slow_turns</td><td>3,991</td><td>95.1%</td><td>96.3%</td></tr>
+    <tr><td>fast_turns</td><td>1,011</td><td>86.4%</td><td>89.9%</td></tr>
+    <tr><td>empty (false alarms, lower is better)</td><td>1,623</td><td>1.2%</td><td>0.2%</td></tr>
+    <tr class="total"><td>All clips</td><td>11,882</td><td>72.5%</td><td>74.4%</td></tr>
+  </tbody>
+</table></div>
+<p>Scrambled cubes improved everywhere and false alarms fell sixfold, which is what the real backgrounds were for.
+The two weak clips did not move: <code>far_01</code> 46.8% &rarr; 42.7% and <code>hands_03</code> 57.2% &rarr; 67.1%.
+Both show a <b>solved</b> cube for most of their length. In those clips half the frames score below 0.2 while
+scrambled frames score above 0.7, so the model is leaning on the multi-colour pattern to recognise a cube.</p>
+<p>More solved states in v2 did not fix this because the rendered solved face still does not look like the real one.
+A real face of one colour is almost seamless, with a dark dot where four pieces meet. The rendered face showed a grid
+of dark lines. The generator has been given that geometry (tight seams, cut piece corners) for set v3.</p>
+<div class="note"><b>Status.</b> v3 is rendering and a further fine-tune follows. If solved cubes still fail after v3,
+the next step is the real-data loop from the plan: correct a few hundred real frames and fine-tune on them.</div>
 <!-- /V2-RESULTS -->
 
 <h2>Engineering findings</h2>
