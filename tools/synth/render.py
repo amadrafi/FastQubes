@@ -34,7 +34,7 @@ from mathutils import Matrix
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from mlcube.state.cube import _LOOKUP, FACES, SOLVED, apply_move  # noqa: E402
 
-PIECE = 0.96  # piece edge length (pitch is 1.0, so 0.04 gaps show the dark core)
+PIECE = 0.97  # piece edge length (pitch is 1.0, so thin gaps show the dark core)
 HALF = 1.5
 CORNERS = np.array(
     [[x, y, z] for x in (-HALF, HALF) for y in (-HALF, HALF) for z in (-HALF, HALF)], float
@@ -133,7 +133,7 @@ class Scene:
                         obj.data.materials.append(self.face_mats[f])
                     obj.data.materials.append(self.core_mat)
                     bevel = obj.modifiers.new("bevel", "BEVEL")
-                    bevel.width, bevel.segments = 0.09, 3
+                    bevel.width, bevel.segments = 0.09, 4
                     normals = [tuple(int(round(c)) for c in p.normal) for p in obj.data.polygons]
                     pieces.append(((x, y, z), obj, normals))
         return pieces
@@ -164,6 +164,8 @@ class Scene:
         root_m = Matrix(root.tolist())
 
         show = sample["has_cube"]
+        for _, obj, _ in self.pieces:
+            obj.modifiers["bevel"].width = sample["bevel"]
         state, turn = sample["state"], sample["turn"]
         for pos, obj, normals in self.pieces:
             obj.hide_render = not show
@@ -256,6 +258,16 @@ def random_rotation(rng) -> np.ndarray:
     )
 
 
+def near_face_on(rng) -> np.ndarray:
+    """One face roughly towards the camera, as when looking down at a cube being solved."""
+    axes = np.eye(3)[rng.permutation(3)] * rng.choice([-1.0, 1.0], size=(3, 1))
+    if np.linalg.det(axes) < 0:
+        axes[0] *= -1
+    axis = rng.normal(size=3)
+    tilt = _axis_rotation(axis / np.linalg.norm(axis), math.radians(rng.uniform(0, 40)))[:3, :3]
+    return tilt @ axes
+
+
 def project(points_body, R, t, K) -> np.ndarray:
     cam = points_body @ R.T + t
     return np.column_stack(
@@ -285,7 +297,7 @@ def _jitter_colours(rng) -> dict:
     for f, rgb in BASE_RGB.items():
         hsv = cv2.cvtColor(np.float32([[rgb]]), cv2.COLOR_RGB2HSV)[0, 0]
         hsv[0] = (hsv[0] + rng.normal(0, 5)) % 360
-        hsv[1] = np.clip(hsv[1] * rng.uniform(0.8, 1.05), 0, 1)
+        hsv[1] = np.clip(hsv[1] * rng.uniform(0.6, 1.05), 0, 1)  # down to pastel plastics
         hsv[2] = np.clip(hsv[2] * gain * rng.uniform(0.9, 1.05), 0, 1)
         out[f] = cv2.cvtColor(np.float32([[hsv]]), cv2.COLOR_HSV2RGB)[0, 0].tolist()
     return out
@@ -320,15 +332,17 @@ def random_sample(rng, width: int, height: int) -> dict:
     has_cube = rng.random() > 0.06
 
     for _ in range(100):
-        R = random_rotation(rng)
+        R = random_rotation(rng) if rng.random() < 0.5 else near_face_on(rng)
         size = math.exp(rng.uniform(math.log(0.06), math.log(0.65)))  # cube height / frame height
         depth = fx * 4.2 / (size * height)
         u, v = rng.uniform(-0.05, 1.05) * width, rng.uniform(-0.05, 1.05) * height
         t = np.array([(u - K[2]) * depth / fx, (v - K[3]) * depth / fx, depth])
 
+        # A solve ends near solved, so those states must be as common as scrambles.
         state = SOLVED
-        if rng.random() > 0.05:
-            for m in rng.choice(MOVES, 25):
+        n_moves = int(rng.choice([0, int(rng.integers(1, 7)), 25], p=[0.2, 0.3, 0.5]))
+        if n_moves:
+            for m in rng.choice(MOVES, n_moves):
                 state = apply_move(state, str(m))
         turn = None
         roll = rng.random()
@@ -356,7 +370,7 @@ def random_sample(rng, width: int, height: int) -> dict:
         d = rng.normal(size=3)
         d[2] = abs(d[2]) + 0.3  # light comes from the camera's side of the scene
         d = TO_BLENDER @ (-d / np.linalg.norm(d))
-        warm = rng.uniform(-0.12, 0.12)
+        warm = rng.uniform(-0.12, 0.3)  # up to warm indoor light
         colour = (1.0 + warm, 1.0, 1.0 - warm)
         lights.append(
             (d.tolist(), float(rng.uniform(0.6, 3.0)), colour, float(rng.uniform(0.02, 0.6)))
@@ -379,6 +393,7 @@ def random_sample(rng, width: int, height: int) -> dict:
         "hfov": hfov, "K": K, "R": R, "t": t, "state": state, "turn": turn,
         "has_cube": bool(has_cube), "bbox": box.tolist(),
         "corners": project(CORNERS, R, t, K).tolist(),
+        "bevel": float(rng.uniform(0.08, 0.26)),  # sharp-edged to very rounded pieces
         "colours": _jitter_colours(rng), "roughness": float(rng.uniform(0.15, 0.6)),
         "fingers": _fingers(rng, R) if has_cube or rng.random() < 0.5 else [],
         "palm": palm, "skin": skin, "lights": lights,
@@ -412,7 +427,11 @@ def procedural_background(rng, width: int, height: int) -> np.ndarray:
 
 
 def pick_background(rng, files: list[Path], width: int, height: int) -> np.ndarray:
-    if files and rng.random() < 0.75:
+    """Frames of the real setup (any folder named ``real``) are used most often."""
+    real = [f for f in files if "real" in f.parts]
+    if real and rng.random() < 0.6:
+        files = real
+    if files and rng.random() < 0.85:
         img = cv2.imread(str(files[rng.integers(len(files))]))
         if img is not None:
             scale = max(width / img.shape[1], height / img.shape[0]) * rng.uniform(1.0, 1.6)
@@ -440,7 +459,7 @@ def composite(rng, rgba: np.ndarray, background: np.ndarray) -> np.ndarray:
 
     if rng.random() < 0.35:
         img = cv2.GaussianBlur(img, (0, 0), rng.uniform(0.5, 2.2))
-    img = img * rng.uniform(0.9, 1.1, 3) * rng.uniform(0.75, 1.2)  # white balance, exposure
+    img = img * rng.uniform(0.9, 1.1, 3) * rng.uniform(0.55, 1.2)  # white balance, exposure
     img = np.clip(img, 0, 1) ** rng.uniform(0.8, 1.25)
     img = img + rng.normal(0, rng.uniform(0.0, 0.03), img.shape)
     img = (np.clip(img, 0, 1) * 255).astype(np.uint8)
