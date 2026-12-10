@@ -237,6 +237,9 @@ the next step is the real-data loop from the plan: correct a few hundred real fr
     render. Two warm-up renders are discarded.</td></tr>
     <tr><td>Machine contention</td><td style="text-align:left;white-space:normal">Rendering, training and recording compete for the same GPU and 16 GB of
     memory. Running two at once slows both several times over, so they are run one after another.</td></tr>
+    <tr><td>Training speed</td><td style="text-align:left;white-space:normal">Ultralytics loads data on the training thread when
+    training on MPS, so the GPU waited 20% of the time. Two loader processes and batch 16 train at 41 images/s instead of 33,
+    in half the GPU memory. See <a href="training-speed.html">training speed</a> (10 December).</td></tr>
     <tr><td>Lighting</td><td style="text-align:left;white-space:normal">Average frame brightness is 76 of 255. That does not lower the frame rate, but a
     longer shutter will smear fast turns. More light on the hands will matter for turn tracking.</td></tr>
   </tbody>

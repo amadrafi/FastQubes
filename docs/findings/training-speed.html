@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML-Cube findings: detector training speed</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --ink: #1d1c1a; --muted: #67645e; --line: #e4e1da;
+    --accent: #1f6f5c; --accent-soft: #dcefe9; --warn: #b4581a; --warn-soft: #f8e9dc;
+    --bad: #a8322d; --bar-old: #c9c4b8; --bar-new: #1f6f5c; --bar-v2: #2f4f9e; --code: #f2f0ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --surface: #1f1f1c; --ink: #ecebe6; --muted: #a09d95; --line: #33322e;
+      --accent: #6fcdb3; --accent-soft: #1d332d; --warn: #e79b5c; --warn-soft: #3a2a1c;
+      --bad: #ec8079; --bar-old: #56534c; --bar-new: #4fb69b; --bar-v2: #7f9be6; --code: #272724;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 24px; margin-bottom: 32px; }
+  .kicker { color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 8px 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 48px 0 12px; letter-spacing: -.005em; }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--muted); margin: 0; }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 24px 0 8px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.good b { color: var(--accent); }
+  .tablewrap { overflow-x: auto; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  tr.total td { font-weight: 700; }
+  td.low { color: var(--bad); }
+  .bars { margin: 18px 0 8px; }
+  .bar-row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: center; margin-bottom: 10px; font-size: 14px; }
+  .bar-pair { display: grid; gap: 3px; }
+  .bar { height: 14px; border-radius: 3px; min-width: 2px; position: relative; }
+  .bar i { position: absolute; left: calc(100% + 6px); top: -4px; font-style: normal; font-size: 12.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bar.old { background: var(--bar-old); } .bar.new { background: var(--bar-new); } .bar.v2 { background: var(--bar-v2); }
+  .track { padding-right: 56px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .legend .l-old::before { background: var(--bar-old); } .legend .l-new::before { background: var(--bar-new); } .legend .l-v2::before { background: var(--bar-v2); }
+  figure { margin: 18px 0 22px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 8px; }
+  .note { background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 15px; }
+  .note.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 12px 0 18px; }
+  pre code { background: none; padding: 0; }
+  ul, ol { padding-left: 22px; margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="kicker">ML-Cube findings &middot; Training speed</div>
+  <h1>Detector training runs about 1.25&times; faster once data loads in parallel with the GPU</h1>
+  <p class="lede">On Apple's GPU, Ultralytics prepares every batch on the training thread, so the GPU sat idle a fifth of
+  the time. Two loader processes remove the wait. Past about 41 images per second the GPU itself is the limit, and
+  batch 16 reaches it in half the memory of batch 32.</p>
+  <p class="meta">10 December 2026 &middot; branch <code>phase-0-foundations</code> &middot; MacBook Pro M2 Pro (8 performance +
+  4 efficiency cores), 16 GB &middot; PyTorch 2.15 on MPS &middot; Ultralytics 8.4.216 &middot; YOLO11-nano at 640 px</p>
+</header>
+
+<div class="stats">
+  <div class="stat"><b>33</b><span>images/s before (batch 32, no loader processes)</span></div>
+  <div class="stat good"><b>41</b><span>images/s after (batch 16, 2 loader processes)</span></div>
+  <div class="stat good"><b>5:47</b><span>per v3 training epoch, was 7:01&ndash;7:13</span></div>
+  <div class="stat good"><b>4.5 GB</b><span>GPU memory, was 9.1 GB</span></div>
+</div>
+
+<h2>What was measured</h2>
+<p><code>scripts/benchmark_training.py</code> trains the detector for one pass over the same random sample of 1,920 images
+from the v3 training set, once per setting, each in a fresh process. It uses the augmentation of
+<code>scripts/train_detector.py</code> and starts from <code>models/cube_det_v2.pt</code>, as the v3 fine-tune does. The full
+v3 set has 13,938 images: 5,700 from synthetic set v1, 3,990 each from v2 and v3, and 258 real frames without a cube.</p>
+<p>Speed is counted over every batch after the first eight, which cover start-up and GPU warm-up. The time between the end
+of one batch and the start of the next is the time the GPU waited for data; the share of that time is reported as
+&ldquo;GPU waiting&rdquo;.</p>
+<div class="note warn"><b>Limits.</b> One machine, measured as it is normally used: a virtual machine, a browser, Slack and
+Spotify were open, and 4&ndash;6 GB of swap was in use. Repeating a setting changed its speed by up to 6%
+(41.0 and 38.8 images/s), and two runs were much slower while the machine was swapping; they are marked below and not
+used for conclusions. Re-running the first setting at the end gave 33.0 against 33.3, so the machine did not drift.</div>
+
+<h2>Result</h2>
+<p>Batch 32, the size used for v1 to v3 so far. Each bar is one setting; where a setting ran twice, the bar is the mean, leaving out runs marked &dagger;.</p>
+<div class="legend"><span class="l-new">images as stored (1280&times;720, real frames 1920&times;1080)</span><span class="l-v2">copies shrunk to 640 px</span></div>
+<div class="bars">
+  <div class="bar-row"><span>0 loaders</span><div class="bar-pair track">
+    <div class="bar new" style="width:73.7%"><i>33.2</i></div><div class="bar v2" style="width:78.0%"><i>35.1</i></div></div></div>
+  <div class="bar-row"><span>2 loaders</span><div class="bar-pair track">
+    <div class="bar new" style="width:92.2%"><i>41.5</i></div><div class="bar v2" style="width:94.4%"><i>42.5</i></div></div></div>
+  <div class="bar-row"><span>4 loaders</span><div class="bar-pair track">
+    <div class="bar new" style="width:88.7%"><i>39.9</i></div><div class="bar v2" style="width:91.1%"><i>41.0</i></div></div></div>
+  <div class="bar-row"><span>6 loaders</span><div class="bar-pair track">
+    <div class="bar new" style="width:84.7%"><i>38.1</i></div><div class="bar v2" style="width:73.3%"><i>33.0&dagger;</i></div></div></div>
+</div>
+<p class="meta">Images per second; bars scaled to 45. &dagger; the GPU barely waited, but the run fell during heavy swapping.</p>
+
+<div class="tablewrap"><table>
+  <tr><th>Batch</th><th>Loaders</th><th>Images</th><th>Images/s</th><th>Batches/s</th><th>GPU waits</th><th>GPU memory</th><th>Min/epoch</th></tr>
+  <tr><td>32</td><td>0</td><td>as stored</td><td>33.3 / 33.0</td><td>1.04</td><td>20&ndash;22%</td><td>9.1 GB</td><td>7.0</td></tr>
+  <tr><td>32</td><td>0</td><td>640 px</td><td>35.1</td><td>1.10</td><td>17%</td><td>9.1 GB</td><td>6.6</td></tr>
+  <tr><td>32</td><td>2</td><td>as stored</td><td>41.5 / <span class="low">21.2&dagger;</span></td><td>1.30</td><td>0&ndash;2%</td><td>9.1 GB</td><td>5.6</td></tr>
+  <tr><td>32</td><td>2</td><td>640 px</td><td>42.5</td><td>1.33</td><td>0%</td><td>9.1 GB</td><td>5.5</td></tr>
+  <tr><td>32</td><td>4</td><td>as stored</td><td>41.0 / 38.8</td><td>1.28 / 1.21</td><td>0&ndash;1%</td><td>9.1 GB</td><td>5.7&ndash;6.0</td></tr>
+  <tr><td>32</td><td>4</td><td>640 px</td><td>41.0</td><td>1.28</td><td>0%</td><td>9.1 GB</td><td>5.7</td></tr>
+  <tr><td>32</td><td>6</td><td>as stored</td><td>38.1</td><td>1.19</td><td>0%</td><td>9.1 GB</td><td>6.1</td></tr>
+  <tr><td>32</td><td>6</td><td>640 px</td><td><span class="low">33.0&dagger;</span></td><td>1.03</td><td>1%</td><td>9.1 GB</td><td>7.0</td></tr>
+  <tr class="total"><td>16</td><td>2</td><td>as stored</td><td>40.7</td><td>2.55</td><td>0%</td><td>4.5 GB</td><td>5.7</td></tr>
+  <tr><td>16</td><td>4</td><td>as stored</td><td>40.4</td><td>2.53</td><td>0%</td><td>4.5 GB</td><td>5.7</td></tr>
+  <tr><td>48</td><td>2</td><td>as stored</td><td class="low">did not finish</td><td colspan="2">swapped for 28 min</td><td>&asymp;13.6 GB</td><td></td></tr>
+</table></div>
+<p class="meta">Loaders = data-loading processes. Min/epoch = minutes for one v3 epoch, 13,938 images &divide; images/s, training only; validation adds about a minute. The bold row is
+the new default.</p>
+
+<h2>Why</h2>
+<h3>The GPU was waiting for data</h3>
+<p>When the device is the CPU or MPS, Ultralytics sets the number of loader processes to zero
+(<code>ultralytics/engine/trainer.py</code>: <q>faster CPU training as time dominated by inference</q>). Reading each JPEG,
+resizing it and augmenting it then happen on the training thread, between GPU steps. The GPU waited 20&ndash;22% of the
+time, which caps the gain from loading in parallel at 1.26&ndash;1.28&times;. The measured gain is 1.23&ndash;1.28&times;,
+so the waiting accounts for all of it.</p>
+
+<h3>After that, the GPU is the limit</h3>
+<p>With any number of loader processes, every setting lands between 38 and 42.5 images per second, and the differences are
+close to the 6% repeat noise. More processes do not help: each holds about 340 MB, and six of them ran slower, not faster.</p>
+<ul>
+  <li><b>Image size.</b> Copies shrunk to 640 px are cheaper to decode, which helps only while decoding is in the way: 33.2 to
+  35.1 images/s with no loader processes, no clear change with them. The datasets stay as they are.</li>
+  <li><b>Batch size.</b> Batch 16 is as fast as batch 32 and needs 4.5 GB of GPU memory instead of 9.1 GB. At batch 32 swap
+  grew by up to 1 GB during a single setting. Batch 48 needs about 13.6 GB, which does not fit next to the other open
+  apps: the machine swapped for 28 minutes without finishing a pass that takes one minute at batch 32.</li>
+  <li><b>Training stays the same.</b> Ultralytics accumulates gradients to a nominal batch of 64 images per optimiser
+  step (<code>nbs</code>), so batch 16 takes optimiser steps of the same size as batch 32, four batches to a step instead
+  of two. Only the batch-norm statistics see 16 images at a time instead of 32. Batch 16 is also Ultralytics' own default.</li>
+</ul>
+
+<h2>Confirmed on the v3 fine-tune</h2>
+<p>v3 was resumed at epoch 4 with batch 16 and 2 loader processes. Epoch 4 trained its 872 batches in 5:47, 2.51 batches or
+40 images per second, the speed the benchmark predicted. Epochs 1 and 2, at batch 32 with no loader processes, took 7:13 and
+7:01. With validation, the whole epoch took 357 s against 441 s and 430 s.</p>
+<p>Accuracy did not suffer: epoch 4 scored 0.758 mAP50-95 on held-out synthetic images, the best of the run so far (epoch 2:
+0.734).</p>
+
+<h2>What changed</h2>
+<ul>
+  <li><code>scripts/train_detector.py</code> builds its trainer through <code>trainer_with_workers()</code>, which puts the requested
+  number of loader processes back after Ultralytics sets it to zero. <code>--workers</code> defaults to 2 and <code>--batch</code> to 16.</li>
+  <li><code>--resume</code> accepts <code>--batch</code> and <code>--workers</code>; without <code>--batch</code> a run keeps its own. Each resume is
+  logged in <code>runs/&lt;name&gt;/run_record.json</code> and in <code>models/&lt;name&gt;.json</code>.</li>
+  <li><code>scripts/benchmark_training.py</code> is the benchmark above. <code>--timeout</code> (600 s) turns a batch that swaps
+  instead of training into a failed row.</li>
+  <li>Anything that builds this trainer must run under <code>if __name__ == "__main__":</code>. macOS starts loader processes by
+  re-importing the main script, and a script without that guard, or one piped in on standard input, failed at the first batch in testing.</li>
+</ul>
+
+<h2>What is left</h2>
+<ul>
+  <li><b>Half precision.</b> Ultralytics turns mixed precision off on any device but CUDA
+  (<code>ultralytics/utils/checks.py</code>, <code>check_amp</code>), so training runs in 32-bit floats. Now that the GPU is the
+  limit, this is the one large lever left. It needs a patched trainer and a check that accuracy holds.</li>
+  <li><b>Mosaic was off in v2 and v3.</b> Ultralytics stops mosaic augmentation for the last <code>close_mosaic</code> = 10 epochs,
+  and v2 (8 epochs) and v3 (6 epochs) are shorter than that, so they never used it. That is a question about accuracy, not
+  speed, but mosaic builds each sample from four images; if it is turned on, this benchmark should be run again.</li>
+  <li><b>Memory headroom.</b> Training at batch 16 with 2 loader processes takes about 5.5 GB: 4.5 GB on the GPU, the
+  training process and 2 loader processes. Closing the virtual machine and other large apps should leave room for batch 32
+  without swapping, though it would not be faster.</li>
+</ul>
+
+<h2>How to reproduce</h2>
+<pre><code># stage 1: loader processes x image size at batch 32, first setting repeated at the end
+python scripts/benchmark_training.py data/annotated/cube_det_v3/data.yaml \
+    --weights models/cube_det_v2.pt --batch 32 --workers 0 2 4 6 --sizes full 640 --recheck
+# stage 2: batch size (48 does not fit on 16 GB with other apps open; --timeout stops it)
+python scripts/benchmark_training.py data/annotated/cube_det_v3/data.yaml \
+    --weights models/cube_det_v2.pt --batch 16 32 48 --workers 2 4 --sizes full
+# train with the new defaults (batch 16, 2 loader processes)
+python scripts/train_detector.py data/annotated/cube_det_v3/data.yaml --name cube_det_v3 --resume --batch 16</code></pre>
+
+<footer>Raw results: <code>runs/benchmark/results.jsonl</code> (not in git). Earlier findings:
+<a href="phase-0-1-cube-detection.html">cube detection, Phases 0&ndash;1</a>. Roadmap: <code>docs/ROADMAP.md</code>.</footer>
+
+</main>
+</body>
+</html>
