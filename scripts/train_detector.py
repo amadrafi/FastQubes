@@ -9,15 +9,22 @@ turns the current best checkpoint into a Core ML model for a mid-way check.
 
 When training finishes, the best weights are copied to models/<name>.pt.
 To fine-tune on real frames later, pass --weights models/<previous>.pt.
+
+Progress is shown as tqdm bars: one for the whole run with the time left, one for the current
+epoch or validation pass, and a summary line per epoch. --plain keeps Ultralytics' own output.
+Per-epoch numbers are also in runs/<name>/results.csv.
 """
 
 import argparse
 import json
 import shutil
 import sys
+import warnings
 from pathlib import Path
 
 from ultralytics import YOLO
+
+from mlcube.detection.train_progress import TrainProgress
 
 
 def main() -> None:
@@ -29,6 +36,7 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=32)
     parser.add_argument("--device", default="mps")
     parser.add_argument("--resume", action="store_true", help="continue a stopped run")
+    parser.add_argument("--plain", action="store_true", help="Ultralytics' output, no tqdm bars")
     args = parser.parse_args()
 
     last = Path("runs") / args.name / "weights" / "last.pt"
@@ -47,10 +55,20 @@ def main() -> None:
         # Keep hue nearly fixed: cube colours are the signal. Vary brightness / saturation.
         hsv_h=0.01, hsv_s=0.5, hsv_v=0.4,
     )  # fmt: skip
-    if args.resume:
-        results = model.train(resume=True)
-    else:
-        results = model.train(**settings)
+    # "<op>_mps does not have a deterministic implementation": raised every epoch on MPS because
+    # Ultralytics trains with deterministic=True. Harmless, and it breaks up the progress bars.
+    warnings.filterwarnings("ignore", message=r"\w+_mps does not have a deterministic")
+    progress = None if args.plain else TrainProgress()
+    if progress:
+        progress.attach(model)
+    try:
+        if args.resume:
+            results = model.train(resume=True)
+        else:
+            results = model.train(**settings)
+    finally:
+        if progress:
+            progress.close()
 
     best = Path(results.save_dir) / "weights" / "best.pt"
     Path("models").mkdir(exist_ok=True)

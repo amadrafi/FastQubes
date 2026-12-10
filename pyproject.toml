@@ -18,6 +18,7 @@ dependencies = [
 ml = [
     "coremltools>=8.0",
     "torch>=2.3",
+    "tqdm>=4.66",
     "ultralytics>=8.3",
 ]
 solver = [
