@@ -45,9 +45,14 @@ def _brackets(img, box, colour, thickness=3, frac=0.22):
 def draw_cube(img: np.ndarray, det: CubeDetection, lost: bool = False) -> None:
     """Corner-bracket box, translucent outline fill, confidence and colour chips."""
     colour = GREY if lost else CYAN
-    overlay = img.copy()
-    cv2.fillConvexPoly(overlay, det.hull.astype(np.int32), colour)
-    cv2.addWeighted(overlay, 0.12, img, 0.88, 0, dst=img)
+    # Blend inside the hull's bounding box only: a full-frame copy costs ~3 ms at 1080p.
+    x, y, w, h = cv2.boundingRect(det.hull.astype(np.int32))
+    x, y = max(0, x), max(0, y)
+    roi = img[y : y + h, x : x + w]
+    if roi.size:
+        overlay = roi.copy()
+        cv2.fillConvexPoly(overlay, det.hull.astype(np.int32) - [x, y], colour)
+        cv2.addWeighted(overlay, 0.12, roi, 0.88, 0, dst=roi)
     cv2.polylines(img, [det.hull.astype(np.int32)], True, colour, 1, cv2.LINE_AA)
     _brackets(img, det.box, colour)
 

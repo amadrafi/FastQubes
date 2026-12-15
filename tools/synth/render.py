@@ -161,58 +161,29 @@ class Scene:
     # ------------------------------------------------------------ per sample
     def render(self, sample: dict, path: str) -> np.ndarray:
         """Pose the scene from ``sample`` and return the RGBA render (uint8, BGRA order)."""
-        self.cam.data.angle = sample["hfov"]
-        root = np.eye(4)
-        root[:3, :3] = TO_BLENDER @ sample["R"]
-        root[:3, 3] = TO_BLENDER @ sample["t"]
-        root_m = Matrix(root.tolist())
-
-        show = sample["has_cube"]
-        for _, obj, _ in self.pieces:
-            obj.modifiers["bevel"].width = sample["bevel"]
-            obj.modifiers["corner"].width = sample["corner"]
-        state, turn = sample["state"], sample["turn"]
-        for pos, obj, normals in self.pieces:
-            obj.hide_render = not show
+        self.setup(sample)
+        root_m = root_matrix(sample["R"], sample["t"])
+        turn = sample["turn"]
+        for pos, obj, _ in self.pieces:
+            obj.hide_render = not sample["has_cube"]
             local = np.diag([sample["piece_scale"]] * 3 + [1.0])
             local[:3, 3] = pos
             if turn and int(np.dot(pos, turn["axis"])) == turn["layer"]:
                 local = _axis_rotation(turn["axis"], turn["angle"]) @ local
             obj.matrix_world = root_m @ Matrix(local.tolist())
-            for poly, n in zip(obj.data.polygons, normals, strict=True):
-                outward = sum(a * b for a, b in zip(pos, n, strict=True)) == 1
-                poly.material_index = FACES.index(state[_LOOKUP[(pos, n)]]) if outward else 6
+        self.colour_pieces(sample["state"])
+        self.place_hands(root_m, sample["fingers"], sample["palm"])
+        return self.shoot(path)
 
+    def setup(self, sample: dict) -> None:
+        """Everything but the pose: lens, piece shape, colours, skin, lights."""
+        self.cam.data.angle = sample["hfov"]
+        for _, obj, _ in self.pieces:
+            obj.modifiers["bevel"].width = sample["bevel"]
+            obj.modifiers["corner"].width = sample["corner"]
         for f, rgb in sample["colours"].items():
             _set_colour(self.face_mats[f], rgb, sample["roughness"])
         _set_colour(self.skin_mat, sample["skin"])
-
-        for i, (cyl, tip_a, tip_b) in enumerate(self.fingers):
-            used = i < len(sample["fingers"])
-            for obj in (cyl, tip_a, tip_b):
-                obj.hide_render = not used
-            if not used:
-                continue
-            a, b, r = sample["fingers"][i]
-            a, b = np.array(a), np.array(b)
-            axis = (b - a) / np.linalg.norm(b - a)
-            m = np.eye(4)
-            m[:3, :3] = _align_z(axis) @ np.diag([r, r, np.linalg.norm(b - a)])
-            m[:3, 3] = (a + b) / 2
-            cyl.matrix_world = root_m @ Matrix(m.tolist())
-            for obj, p in ((tip_a, a), (tip_b, b)):
-                m = np.diag([r, r, r, 1.0])
-                m[:3, 3] = p
-                obj.matrix_world = root_m @ Matrix(m.tolist())
-
-        palm = sample["palm"]
-        self.palm.hide_render = palm is None
-        if palm is not None:
-            m = np.eye(4)
-            m[:3, :3] = np.array(palm["R"]) @ np.diag(palm["scale"])
-            m[:3, 3] = palm["centre"]
-            self.palm.matrix_world = root_m @ Matrix(m.tolist())
-
         for i, obj in enumerate(self.lights):
             used = i < len(sample["lights"])
             obj.hide_render = not used
@@ -226,9 +197,55 @@ class Scene:
         bg.inputs[0].default_value = (*sample["ambient_colour"], 1.0)
         bg.inputs[1].default_value = sample["ambient"]
 
+    def colour_pieces(self, state: str) -> None:
+        """Facelet colours of ``state`` on the pieces at their home positions."""
+        for pos, obj, normals in self.pieces:
+            for poly, n in zip(obj.data.polygons, normals, strict=True):
+                outward = sum(a * b for a, b in zip(pos, n, strict=True)) == 1
+                index = FACES.index(state[_LOOKUP[(pos, n)]]) if outward else 6
+                if poly.material_index != index:
+                    poly.material_index = index
+
+    def place_hands(self, root_m, fingers: list, palm: dict | None) -> None:
+        """Finger capsules (a, b, radius) and palm, given in the body frame."""
+        for i, (cyl, tip_a, tip_b) in enumerate(self.fingers):
+            used = i < len(fingers)
+            for obj in (cyl, tip_a, tip_b):
+                obj.hide_render = not used
+            if not used:
+                continue
+            a, b, r = fingers[i]
+            a, b = np.array(a), np.array(b)
+            axis = (b - a) / np.linalg.norm(b - a)
+            m = np.eye(4)
+            m[:3, :3] = _align_z(axis) @ np.diag([r, r, np.linalg.norm(b - a)])
+            m[:3, 3] = (a + b) / 2
+            cyl.matrix_world = root_m @ Matrix(m.tolist())
+            for obj, p in ((tip_a, a), (tip_b, b)):
+                m = np.diag([r, r, r, 1.0])
+                m[:3, 3] = p
+                obj.matrix_world = root_m @ Matrix(m.tolist())
+
+        self.palm.hide_render = palm is None
+        if palm is not None:
+            m = np.eye(4)
+            m[:3, :3] = np.array(palm["R"]) @ np.diag(palm["scale"])
+            m[:3, 3] = palm["centre"]
+            self.palm.matrix_world = root_m @ Matrix(m.tolist())
+
+    def shoot(self, path: str) -> np.ndarray:
+        """Render the scene as posed to ``path``; RGBA uint8 in BGRA order."""
         self.scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
         return cv2.imread(path, cv2.IMREAD_UNCHANGED)
+
+
+def root_matrix(R, t) -> Matrix:
+    """Body -> Blender world for an OpenCV pose (the camera sits at the world origin)."""
+    root = np.eye(4)
+    root[:3, :3] = TO_BLENDER @ np.asarray(R)
+    root[:3, 3] = TO_BLENDER @ np.asarray(t)
+    return Matrix(root.tolist())
 
 
 def _axis_rotation(axis, angle: float) -> np.ndarray:
@@ -341,6 +358,38 @@ def _fingers(rng, R) -> list:
     return out
 
 
+def _lights(rng) -> list:
+    """1-3 suns from the camera's side: (direction, strength, colour, angular size)."""
+    lights = []
+    for _ in range(int(rng.integers(1, 4))):
+        d = rng.normal(size=3)
+        d[2] = abs(d[2]) + 0.3  # light comes from the camera's side of the scene
+        d = TO_BLENDER @ (-d / np.linalg.norm(d))
+        warm = rng.uniform(-0.12, 0.3)  # up to warm indoor light
+        colour = (1.0 + warm, 1.0, 1.0 - warm)
+        lights.append(
+            (d.tolist(), float(rng.uniform(0.6, 3.0)), colour, float(rng.uniform(0.02, 0.6)))
+        )
+    return lights
+
+
+def _palm(rng, R) -> dict | None:
+    """Half the time a palm-like ellipsoid below / behind the cube."""
+    if rng.random() >= 0.5:
+        return None
+    centre = R.T @ np.array([rng.uniform(-1.5, 1.5), rng.uniform(1.0, 3.0), rng.uniform(2.0, 3.5)])
+    return {
+        "centre": centre.tolist(),
+        "R": random_rotation(rng).tolist(),
+        "scale": [rng.uniform(2.0, 3.5), rng.uniform(2.5, 4.5), rng.uniform(1.0, 1.8)],
+    }
+
+
+def _skin(rng) -> tuple:
+    tone = rng.uniform(0.25, 1.0)
+    return (0.85 * tone + 0.1, 0.58 * tone + 0.05, 0.45 * tone + 0.03)
+
+
 def random_sample(rng, width: int, height: int) -> dict:
     hfov = math.radians(rng.uniform(55, 82))
     fx = (width / 2) / math.tan(hfov / 2)
@@ -381,29 +430,9 @@ def random_sample(rng, width: int, height: int) -> dict:
         if inside >= 0.6 * (full[2] - full[0]) * (full[3] - full[1]):
             break
 
-    lights = []
-    for _ in range(int(rng.integers(1, 4))):
-        d = rng.normal(size=3)
-        d[2] = abs(d[2]) + 0.3  # light comes from the camera's side of the scene
-        d = TO_BLENDER @ (-d / np.linalg.norm(d))
-        warm = rng.uniform(-0.12, 0.3)  # up to warm indoor light
-        colour = (1.0 + warm, 1.0, 1.0 - warm)
-        lights.append(
-            (d.tolist(), float(rng.uniform(0.6, 3.0)), colour, float(rng.uniform(0.02, 0.6)))
-        )
-
-    palm = None
-    if rng.random() < 0.5:
-        centre = R.T @ np.array(
-            [rng.uniform(-1.5, 1.5), rng.uniform(1.0, 3.0), rng.uniform(2.0, 3.5)]
-        )
-        palm = {
-            "centre": centre.tolist(),
-            "R": random_rotation(rng).tolist(),
-            "scale": [rng.uniform(2.0, 3.5), rng.uniform(2.5, 4.5), rng.uniform(1.0, 1.8)],
-        }
-    tone = rng.uniform(0.25, 1.0)
-    skin = (0.85 * tone + 0.1, 0.58 * tone + 0.05, 0.45 * tone + 0.03)
+    lights = _lights(rng)
+    palm = _palm(rng, R)
+    skin = _skin(rng)
     tint = rng.uniform(0.9, 1.1, 3)
     return {
         "hfov": hfov, "K": K, "R": R, "t": t, "state": state, "turn": turn,

@@ -16,7 +16,7 @@ from scipy.optimize import linear_sum_assignment
 
 from mlcube.state.cube import FACES, facelet_name
 
-__all__ = ["infer_state", "facelet_name"]
+__all__ = ["infer_state", "legal_state", "facelet_name"]
 
 U, R, F, D, L, B = range(6)
 CENTRES = [4, 13, 22, 31, 40, 49]
@@ -122,12 +122,13 @@ def colour_logp(lab, seen, refs, sigma, outlier=0.03, confusable=0.2):
 
 # ---------------- piece scoring ----------------
 def _scores(lp, facelets, colours, n_ori):
-    n = len(facelets)
-    S = np.zeros((n, n, n_ori))
-    for s, fl in enumerate(facelets):
-        for p, cols in enumerate(colours):
-            for o in range(n_ori):
-                S[s, p, o] = sum(lp[fl[(o + k) % n_ori], cols[k]] for k in range(n_ori))
+    """S[slot, piece, ori] = sum_k lp[fl[(ori + k) % n], cols[k]] (vectorised over slots and
+    pieces; same additions in the same order as the plain loop)."""
+    fl, cols = np.asarray(facelets), np.asarray(colours)
+    S = np.zeros((len(fl), len(cols), n_ori))
+    for o in range(n_ori):
+        for k in range(n_ori):
+            S[:, :, o] += lp[fl[:, (o + k) % n_ori]][:, cols[:, k]]
     return S
 
 
@@ -214,8 +215,15 @@ def infer_state(lab, seen):
     """
     lab, seen = np.asarray(lab, float), np.asarray(seen, bool)
     refs, sigma = estimate_refs(lab, seen)
-    lp = colour_logp(lab, seen, refs, sigma)
+    return legal_state(colour_logp(lab, seen, refs, sigma), seen)
 
+
+def legal_state(lp, seen):
+    """The second half of ``infer_state``, from colour log-probabilities ``lp`` (54, 6) as
+    ``colour_logp`` gives them. Lets callers that try many arrangements of the same stickers
+    (``mlcube.state.accumulator``) build the colour model once. Same output as ``infer_state``.
+    """
+    seen = np.asarray(seen, bool)
     Sc = _scores(lp, CORNER_FACELETS, CORNER_COLORS, 3)
     Se = _scores(lp, EDGE_FACELETS, EDGE_COLORS, 2)
     cp, co = _assign(Sc)

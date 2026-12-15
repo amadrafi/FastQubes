@@ -6,8 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Real-time Rubik's cube perception from a webcam for speedcubing analytics: detect the cube, reconstruct its
 legal state, track turns in standard notation, then CFOP analytics and replay. Target machine is a MacBook Pro
-M2 Pro (16 GB); models run on-device with Core ML. Phases and their exit criteria are in `docs/ROADMAP.md`;
-Phase 0 is done and Phase 1 (learned detection + pose) is in progress. Measured results are written up as
+M2 Pro (16 GB); models run on-device with Core ML. Phases and their exit criteria are in `docs/ROADMAP.md`.
+Phase 0 is done. Phase 1 has the box detector (no pose net yet). Phase 2's free-form scan runs live in
+`scripts/cube_app.py`. Phase 3's turn pipeline is built end to end, but the turn model only works on
+synthetic frames so far. Phase 4 has TPS and move counts. Measured results are written up as
 self-contained HTML in `docs/findings/` (same styles across pages).
 
 ## Environments
@@ -47,9 +49,26 @@ python scripts/evaluate.py data/raw/20261121 --detector learned --model models/c
 python scripts/benchmark_training.py <data.yaml> --weights <pt> --batch 16 32 --workers 0 2 4   # training speed
 ```
 
+Turn-model loop (flags in the script docstrings):
+
+```bash
+python scripts/build_turn_dataset.py data/synth/v1 data/synth/v2 data/synth/v3 --out data/annotated/turn_v1 --holdout v2:0.85 v3:0.85
+python scripts/train_turn_model.py data/annotated/turn_v1 --name turn_v1 --init models/cube_det_v3.pt --epochs 40
+python scripts/export_turn_model.py models/turn_v1.pt                          # -> models/turn_v1.mlpackage
+python scripts/probe_turns.py data/raw/20261121/slow_turns_00.mp4 --detector models/cube_det_v3.mlpackage --model models/turn_v1.mlpackage --out runs/turn_v1/probe
+.venv-synth/bin/python tools/synth/render_turns.py --out data/synth/turns_v1 --n 150   # animated solves with labels (~3 h)
+```
+
 Live tools: `scripts/camera_probe.py` (lists cameras and the frame rate each really delivers),
-`record_session.py` (tagged clips), `detect_cube.py` (overlay, `--model` for the learned detector),
-`scan_cube.py` (classical six-face scan).
+`record_session.py` (tagged clips), `record_drills.py` (prompted algorithms: real clips whose moves are known),
+`detect_cube.py` (overlay, `--model` for the learned detector), `scan_cube.py` (classical six-face scan),
+and the main app:
+
+```bash
+python scripts/cube_app.py --camera 0 --turn-model models/turn_v1.mlpackage        # scan, then SPACE: track turns
+python scripts/cube_app.py --video data/raw/20261121/near_02.mp4 --save out.mp4 --no-window --no-sound
+python scripts/cube_app.py --video clip.mp4 --track --turn-model models/turn_v1.mlpackage --solves runs/solves
+```
 
 ## Architecture
 
@@ -67,11 +86,31 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   `detection/learned.py` (`LearnedCubeDetector`, letterboxes the frame). Its `DEFAULT_MODEL` points at a file that
   no longer exists; always pass `--model`.
 
-Planned (ROADMAP): two fixed interfaces keep phases independent: `CubeObservation` per frame (everything before
-is perception) and `SolveRecord` per solve (analytics and replay depend only on it, testable without vision).
+- **Live app** (`ui/app.py` `CubeApp`, driven by `scripts/cube_app.py`; no camera or window code, so tests drive
+  it): SCAN → DONE → SOLVE. SCAN: learned box → `detection/face_reader.py` (fits the 3x3 grid from the dark
+  junctions inside a face; one face per frame) → `state/accumulator.py` (`ScanAccumulator`: names faces by
+  centre colour, aligns repeated readings, solves all 4^6 face rotations from piece constraints, `infer_state`
+  on the best few, latches `done` when the margin and evidence are enough). `ui/overlay.py` draws the cube net,
+  the completion banner/flash/sound and the moves + TPS panel. SOLVE: `TurnTracking` runs the turn model and
+  the decoder per frame; leaving SOLVE gives a `SolveRecord`.
+- **Turn pipeline**: `moves/turn_model.py` (`TurnModel`: 160 px crop → `TurnEstimate`, YOLO11n backbone from
+  the detector) → `moves/decoder.py` (`TurnDecoder`: HMM over idle/9 layers, angle unwrapped over time →
+  `CameraTurn`) → `moves/view.py` (`SolverView` names them `R`, `M2`, ... for where the camera is) →
+  `analytics/solve.py` (`SolveRecord`, HTM/QTM/STM/ETM counts, TPS, pauses, `LiveTPS`).
+  `moves/simulate.py` makes realistic estimate streams for testing the decoder; `moves/metrics.py` aligns
+  decoded and true moves. Ground truth: `tools/synth/render_turns.py` (animated solves; read with
+  `data/turn_sequences.py`) and `scripts/record_drills.py`.
+
+Planned (ROADMAP): `CubeObservation` per frame (everything before is perception). `SolveRecord` exists; analytics
+and replay depend only on it, so they are testable without vision.
 
 ### Conventions that span files
 
+- **Camera-aligned turn axes** (`moves/turns.py`, the contract between turn model, decoder and synthetic labels):
+  axis 0/1/2 is the canonical pose's body axis nearest camera x (right) / y (down) / z (away), layer -1/0/+1
+  along it, angles right-handed about +axis and wrapped to [-45°, 45°). Convert body-frame labels with
+  `to_camera_aligned`. Notation only appears in `SolverView`; the default `facing` view is a webcam on the
+  monitor looking at the solver (solver R = image left).
 - **Facelets**: Kociemba layout, 54 chars, faces in `URFDLB` order (`mlcube/state/cube.py`); output of
   `infer_state` feeds `kociemba.solve()` directly. Moves are derived from 3D geometry, not hand tables, so all
   notation in `moves/notation.py` (wide, slices, rotations) works.

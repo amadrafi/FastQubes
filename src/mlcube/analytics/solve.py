@@ -1,0 +1,260 @@
+"""One solve as data (``SolveRecord``) and its speed: move counts, TPS, pauses.
+
+Analytics and replay depend only on ``SolveRecord``, so they are built and tested without
+any vision. Times are seconds on the capture clock (the frames' timestamps).
+
+Move count metrics (the WCA / speedcubing conventions):
+
+- HTM (half turn metric): any turn of one outer face by 90 or 180 degrees counts 1. A slice
+  turn (M, E, S) counts 2, as it equals two face turns plus a rotation; a wide turn counts 1
+  (it is a face turn plus a rotation); rotations count 0.
+- QTM (quarter turn metric): face quarter turns count 1, face doubles 2; slices count twice
+  that (M 2, M2 4); wide turns like faces; rotations 0.
+- STM (slice turn metric): any layer turn, face, wide or slice, by 90 or 180 degrees counts
+  1; rotations 0. This is what TPS usually means, and the headline metric here.
+- ETM (execution turn metric): every move counts 1, rotations included: what the hands did.
+
+TPS is moves / seconds. ``move_time`` spans the first move's start to the last move's end;
+``solve_time`` is the solve's own start and end (timer start and stop) when known. Pauses
+are gaps between consecutive moves longer than a threshold (recognition, regrips, lookahead
+failures); execution TPS leaves them out of the time.
+"""
+
+from __future__ import annotations
+
+import bisect
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from mlcube.moves.notation import Move
+from mlcube.moves.turns import TimedMove
+
+METRICS = ("HTM", "QTM", "STM", "ETM")
+HEADLINE = "STM"
+PAUSE = 0.3  # seconds: a gap between moves longer than this is a pause
+FORMAT_VERSION = 1
+
+
+def move_cost(move: Move, metric: str = HEADLINE) -> int:
+    """How much one move counts in ``metric`` (see the module docstring)."""
+    if metric == "ETM":
+        return 1
+    if metric not in METRICS:
+        raise ValueError(f"unknown metric {metric!r}; one of {', '.join(METRICS)}")
+    if move.is_rotation:
+        return 0
+    if metric == "STM":
+        return 1
+    layers = 2 if move.is_slice else 1
+    if metric == "HTM":
+        return layers
+    return layers * (2 if move.turns == 2 else 1)  # QTM
+
+
+def move_count(moves: list[TimedMove] | list[Move], metric: str = HEADLINE) -> int:
+    return sum(move_cost(m.move if isinstance(m, TimedMove) else m, metric) for m in moves)
+
+
+@dataclass(frozen=True)
+class Pause:
+    """A gap between two consecutive moves longer than the pause threshold."""
+
+    after: int  # index of the move before the gap
+    start: float  # end of that move
+    end: float  # start of the next move
+
+    @property
+    def duration(self) -> float:
+        return self.end - self.start
+
+
+def pauses(moves: list[TimedMove], threshold: float = PAUSE) -> list[Pause]:
+    """Gaps longer than ``threshold``. Overlapping moves (corner cutting) have no gap."""
+    out = []
+    for i, (a, b) in enumerate(zip(moves, moves[1:], strict=False)):
+        if b.start - a.end > threshold:
+            out.append(Pause(i, a.end, b.start))
+    return out
+
+
+def tps(moves: list[TimedMove], seconds: float | None, metric: str = HEADLINE) -> float | None:
+    """Moves in ``metric`` per second; None when there is no time to divide by."""
+    if not seconds or seconds <= 0:
+        return None
+    return move_count(moves, metric) / seconds
+
+
+@dataclass(frozen=True)
+class SolveStats:
+    """Speed summary of one solve. TPS values are None when their time is unknown or zero."""
+
+    htm: int
+    qtm: int
+    stm: int
+    etm: int
+    move_time: float  # first move start -> last move end, seconds (0 with no moves)
+    solve_time: float | None  # the record's start -> end, when both are known
+    tps: float | None  # STM over move_time (headline)
+    tps_etm: float | None  # ETM over move_time
+    solve_tps: float | None  # STM over solve_time
+    solve_tps_etm: float | None
+    pauses: list[Pause]
+    pause_time: float  # total of the pauses
+    longest_pause: float  # 0 with no pauses
+    execution_tps: float | None  # STM over move_time minus pauses
+    execution_tps_etm: float | None
+
+
+@dataclass
+class SolveRecord:
+    """Everything analytics and replay need about one solve."""
+
+    moves: list[TimedMove] = field(default_factory=list)  # in solver notation, in time order
+    start: float | None = None  # solve start (timer start / first move), seconds
+    end: float | None = None  # solve end (solved / timer stop)
+    start_state: str | None = None  # 54-char facelets (Kociemba URFDLB) before the first move
+    view: str = "facing"  # camera placement the moves were decoded with
+    video: str | None = None  # path of the recorded clip, if any
+
+    @property
+    def move_time(self) -> float:
+        if not self.moves:
+            return 0.0
+        return max(m.end for m in self.moves) - self.moves[0].start
+
+    @property
+    def solve_time(self) -> float | None:
+        if self.start is None or self.end is None:
+            return None
+        return self.end - self.start
+
+    def count(self, metric: str = HEADLINE) -> int:
+        return move_count(self.moves, metric)
+
+    def stats(self, pause_threshold: float = PAUSE) -> SolveStats:
+        gaps = pauses(self.moves, pause_threshold)
+        pause_time = sum(p.duration for p in gaps)
+        executing = self.move_time - pause_time
+        return SolveStats(
+            htm=self.count("HTM"),
+            qtm=self.count("QTM"),
+            stm=self.count("STM"),
+            etm=self.count("ETM"),
+            move_time=self.move_time,
+            solve_time=self.solve_time,
+            tps=tps(self.moves, self.move_time, "STM"),
+            tps_etm=tps(self.moves, self.move_time, "ETM"),
+            solve_tps=tps(self.moves, self.solve_time, "STM"),
+            solve_tps_etm=tps(self.moves, self.solve_time, "ETM"),
+            pauses=gaps,
+            pause_time=pause_time,
+            longest_pause=max((p.duration for p in gaps), default=0.0),
+            execution_tps=tps(self.moves, executing, "STM"),
+            execution_tps_etm=tps(self.moves, executing, "ETM"),
+        )
+
+    # ---- JSON ------------------------------------------------------------------------------
+
+    def to_dict(self) -> dict:
+        return {
+            "version": FORMAT_VERSION,
+            "start": self.start,
+            "end": self.end,
+            "start_state": self.start_state,
+            "view": self.view,
+            "video": self.video,
+            "moves": [{"move": str(m.move), "start": m.start, "end": m.end} for m in self.moves],
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> SolveRecord:
+        if d.get("version", FORMAT_VERSION) > FORMAT_VERSION:
+            raise ValueError(f"SolveRecord version {d['version']} is newer than this code")
+        return cls(
+            moves=[TimedMove(Move.parse(m["move"]), m["start"], m["end"]) for m in d["moves"]],
+            start=d.get("start"),
+            end=d.get("end"),
+            start_state=d.get("start_state"),
+            view=d.get("view", "facing"),
+            video=d.get("video"),
+        )
+
+    def to_json(self, **kw) -> str:
+        return json.dumps(self.to_dict(), **kw)
+
+    @classmethod
+    def from_json(cls, text: str) -> SolveRecord:
+        return cls.from_dict(json.loads(text))
+
+    def save(self, path: str | Path) -> None:
+        Path(path).write_text(self.to_json(indent=1))
+
+    @classmethod
+    def load(cls, path: str | Path) -> SolveRecord:
+        return cls.from_json(Path(path).read_text())
+
+
+class LiveTPS:
+    """TPS for a live display: feed moves as the decoder emits them, read the rates.
+
+    ``rolling`` counts moves that ended in the last ``window`` seconds (over less time just
+    after the start, so the first moves do not read low); ``overall`` is everything since the
+    first move started, or since ``start`` (e.g. the timer start) if given. Pass the current
+    capture time as ``now``; the decoder emits moves about 0.1 s after they end, so the newest
+    moves arrive slightly late. Without ``now`` the latest move's end is used.
+    """
+
+    def __init__(
+        self, window: float = 3.0, metric: str = HEADLINE, start: float | None = None
+    ) -> None:
+        self.window = window
+        self.metric = metric
+        self.reset(start)
+
+    def reset(self, start: float | None = None) -> None:
+        self.start = start
+        self._ends: list[float] = []  # move end times, sorted
+        self._weights: list[int] = []  # move cost in the metric, same order
+        self._total = 0
+        self._first: float | None = None  # earliest move start
+
+    def add(self, move: TimedMove) -> None:
+        w = move_cost(move.move, self.metric)
+        i = bisect.bisect_right(self._ends, move.end)
+        self._ends.insert(i, move.end)
+        self._weights.insert(i, w)
+        self._total += w
+        self._first = move.start if self._first is None else min(self._first, move.start)
+
+    def extend(self, moves: list[TimedMove]) -> None:
+        for m in moves:
+            self.add(m)
+
+    @property
+    def count(self) -> int:
+        return self._total
+
+    def _now(self, now: float | None) -> float | None:
+        return now if now is not None else (self._ends[-1] if self._ends else None)
+
+    def _begin(self) -> float | None:
+        return self.start if self.start is not None else self._first
+
+    def rolling(self, now: float | None = None) -> float:
+        now, begin = self._now(now), self._begin()
+        if now is None or begin is None:
+            return 0.0
+        span = min(self.window, now - begin)
+        if span <= 0:
+            return 0.0
+        lo = bisect.bisect_right(self._ends, now - self.window)
+        hi = bisect.bisect_right(self._ends, now)
+        return sum(self._weights[lo:hi]) / span
+
+    def overall(self, now: float | None = None) -> float:
+        now, begin = self._now(now), self._begin()
+        if now is None or begin is None or now <= begin:
+            return 0.0
+        hi = bisect.bisect_right(self._ends, now)
+        return sum(self._weights[:hi]) / (now - begin)

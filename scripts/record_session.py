@@ -8,81 +8,15 @@ Keys: SPACE start / stop a clip | t type a new tag in the terminal | q quit
 """
 
 import argparse
-import threading
 import time
-from collections import deque
 from pathlib import Path
 
 import cv2
 
+from mlcube.capture.recorder import CaptureThread, finish, next_clip_path
 from mlcube.capture.video import ClipWriter
-from mlcube.capture.webcam import Frame, Webcam
+from mlcube.capture.webcam import Webcam
 from mlcube.viz import GREEN, ORANGE, RED, label
-
-
-def next_clip_path(folder: Path, tag: str) -> Path:
-    n = len(list(folder.glob(f"{tag}_*.mp4")))
-    return folder / f"{tag}_{n:02d}.mp4"
-
-
-class CaptureThread(threading.Thread):
-    """Reads the camera as fast as it delivers and feeds the clip writer.
-
-    Capture runs apart from the preview window, so drawing and key polling can never
-    delay a frame.
-    """
-
-    def __init__(self, cam: Webcam):
-        super().__init__(daemon=True)
-        self.cam = cam
-        self.latest: Frame | None = None
-        self.writer: ClipWriter | None = None
-        self.error: Exception | None = None
-        self._lock = threading.Lock()
-        self._stamps: deque[float] = deque(maxlen=600)
-        self._halt = threading.Event()
-
-    def run(self) -> None:
-        try:
-            for frame in self.cam.frames():
-                if self._halt.is_set():
-                    break
-                with self._lock:
-                    self.latest = frame
-                    self._stamps.append(frame.timestamp)
-                    if self.writer is not None:
-                        self.writer.write(frame.image, frame.timestamp)
-        except Exception as err:  # surfaced to the main loop
-            self.error = err
-
-    @property
-    def fps(self) -> float:
-        """Frames delivered during the last second."""
-        with self._lock:
-            now = self._stamps[-1] if self._stamps else 0.0
-            return float(sum(1 for t in self._stamps if now - t <= 1.0))
-
-    def start_clip(self, writer: ClipWriter) -> None:
-        with self._lock:
-            self.writer = writer
-
-    def stop_clip(self) -> ClipWriter | None:
-        with self._lock:
-            writer, self.writer = self.writer, None
-        return writer
-
-    def stop(self) -> None:
-        self._halt.set()
-        self.join(timeout=5)
-
-
-def finish(writer: ClipWriter | None) -> None:
-    if writer is None:
-        return
-    path = writer.close()
-    ts = writer.timestamps
-    rate = (len(ts) - 1) / max(ts[-1] - ts[0], 1e-9) if len(ts) > 1 else 0.0
-    print(f"saved {path}  ({len(ts)} frames, {rate:.1f} fps, {writer.dropped} dropped by writer)")
 
 
 def main() -> None:
@@ -130,7 +64,7 @@ def main() -> None:
                 key = cv2.waitKey(30) & 0xFF  # preview at ~30 Hz; capture is unaffected
                 if key == ord(" "):
                     if recording:
-                        finish(capture.stop_clip())
+                        print(finish(capture.stop_clip()))
                     else:
                         meta = {"tag": tag, "width": w, "height": h, "requested_fps": args.fps}
                         capture.start_clip(ClipWriter(next_clip_path(folder, tag), args.fps, meta))
@@ -143,7 +77,8 @@ def main() -> None:
             pass  # Ctrl+C: still finalise the clip below
         finally:
             # An unfinalised .mp4 is unreadable, so always close the clip.
-            finish(capture.stop_clip())
+            if summary := finish(capture.stop_clip()):
+                print(summary)
             capture.stop()
             cv2.destroyAllWindows()
 

@@ -151,19 +151,38 @@ def rectify(frame: np.ndarray, corners: np.ndarray, size: int = WARP) -> np.ndar
     return cv2.warpPerspective(frame, m, (size, size))
 
 
-def sample_face(frame: np.ndarray, corners: np.ndarray) -> FaceSample:
+def _centre_ring(cell: int) -> list[tuple[slice, slice]]:
+    """Four bands just inside the centre cell's sides, clear of the logo printed on most
+    centre caps and of the cell's corners (seams). Slices of the rectified face."""
+    a, b, lo, hi = (cell + int(cell * f) for f in (0.08, 0.24, 0.3, 0.7))
+    a2, b2 = 3 * cell - b, 3 * cell - a  # same depth from the far side
+    return [
+        (slice(a, b), slice(lo, hi)),
+        (slice(a2, b2), slice(lo, hi)),
+        (slice(lo, hi), slice(a, b)),
+        (slice(lo, hi), slice(a2, b2)),
+    ]
+
+
+def sample_face(frame: np.ndarray, corners: np.ndarray, centre_ring: bool = False) -> FaceSample:
+    """Median colour per cell. ``centre_ring`` samples the centre cell around its middle
+    instead of at it, so a logo on the centre cap does not make it look non-uniform."""
     face = rectify(frame, corners)
     lab = cv2.cvtColor(face, cv2.COLOR_BGR2LAB).astype(np.float32)
     cell, pad = WARP // 3, int(WARP // 3 * CELL_PAD)
     labs, stds, bgrs = [], [], []
     for r in range(3):
         for c in range(3):
-            ys = slice(r * cell + pad, (r + 1) * cell - pad)
-            xs = slice(c * cell + pad, (c + 1) * cell - pad)
-            patch = lab[ys, xs].reshape(-1, 3)
+            if centre_ring and (r, c) == (1, 1):
+                bands = _centre_ring(cell)
+            else:
+                ys = slice(r * cell + pad, (r + 1) * cell - pad)
+                bands = [(ys, slice(c * cell + pad, (c + 1) * cell - pad))]
+            patch = np.vstack([lab[ys, xs].reshape(-1, 3) for ys, xs in bands])
             labs.append(np.median(patch, 0))
             stds.append(patch.std(0).mean())
-            bgrs.append(np.median(face[ys, xs].reshape(-1, 3), 0))
+            bgr = np.vstack([face[ys, xs].reshape(-1, 3) for ys, xs in bands])
+            bgrs.append(np.median(bgr, 0))
     return FaceSample(np.array(labs), np.array(stds), np.array(bgrs))
 
 

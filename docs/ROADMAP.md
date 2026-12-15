@@ -22,7 +22,7 @@ Live and after-solve tracking share one move decoder (a beam search over legal m
 Live mode runs it with a short delay; after-solve mode runs it over the whole recording with the
 extra constraint that the final state is solved.
 
-## Phase 0: Foundations — in progress
+## Phase 0: Foundations — done
 Recording, replayable evaluation, ML environment. See [PHASE0.md](PHASE0.md).
 Exit: baseline numbers for the classical detector on recorded clips.
 
@@ -49,6 +49,10 @@ projected facelet centres land on the right sticker; >= 60 fps on Core ML.
 
 Exit: 20 real scrambles reconstructed correctly from a free-form scan in under about 5 s each.
 
+Status: `state/accumulator.py` and the live app (`scripts/cube_app.py`) work: synthetic scans finish in about
+3 s, and recorded clips reconstruct. Faces are read one per frame with a classical grid fit inside the learned
+box, not yet from a projected pose. Not yet measured against 20 real scrambles with ground truth.
+
 ## Phase 3: Turn tracking and solved detection
 - Whole-cube rotations come from the pose track.
 - Per-frame move evidence: the pose net's turning-layer output, plus how well visible colours
@@ -61,11 +65,21 @@ Exit: 20 real scrambles reconstructed correctly from a free-form scan in under a
 Exit: full real solves decoded with >= 99% of moves right at normal speed in after-solve mode.
 Live mode is kept if it stays close to that, otherwise after-solve becomes the default.
 
+Status: first version built without colours. Per frame, a turn model (`moves/turn_model.py`) reads which
+camera-aligned layer is out of line and by what angle. The decoder (`moves/decoder.py`) unwraps the angle
+into quarter turns, and `moves/view.py` names them. On simulated estimate streams, the decoder gets >= 99% of
+moves right at 60 fps and TPS <= 10. The turn model works on renders but not yet on real frames (see
+`docs/findings/turn-model.html`). Next: real labels from `scripts/record_drills.py`, then a full animated
+render (`tools/synth/render_turns.py`). Whole-cube rotations and wide moves are not read yet.
+
 ## Phase 4: Solve sessions and CFOP analytics
 - `SolveRecord`, solve start and end.
 - Stage predicates on states: cross done, F2L pairs solved (0-4), OLL done, PLL done.
 - Time and move count per stage and per F2L pair, turns per second, recognition pauses.
 - Testable without vision, so it can be built alongside Phase 3.
+
+Status: `analytics/solve.py` has `SolveRecord` (JSON), HTM/QTM/STM/ETM counts, TPS, pauses and `LiveTPS`.
+Stage predicates and the CFOP split are still to do.
 
 ## Phase 5: Replay viewer
 3D cube replaying a `SolveRecord` at real timing, timeline with CFOP stage bands, scrubbing,

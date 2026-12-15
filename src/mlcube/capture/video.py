@@ -94,7 +94,13 @@ class ClipWriter:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def write(self, image: np.ndarray, timestamp: float) -> None:
+    def write(self, image: np.ndarray, timestamp: float, block: bool = False) -> None:
+        """Queue a frame. A live camera never waits (``block=False``: frames are dropped if
+        the disk falls behind); offline writers such as the synthetic renderer must not
+        lose frames and pass ``block=True``."""
+        if block:
+            self._queue.put((image, timestamp))
+            return
         try:
             self._queue.put_nowait((image, timestamp))
         except queue.Full:

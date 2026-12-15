@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML-Cube findings: per-frame turn model</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --ink: #1d1c1a; --muted: #67645e; --line: #e4e1da;
+    --accent: #1f6f5c; --accent-soft: #dcefe9; --warn: #b4581a; --warn-soft: #f8e9dc;
+    --bad: #a8322d; --bar-old: #c9c4b8; --bar-new: #1f6f5c; --bar-v2: #2f4f9e; --code: #f2f0ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --surface: #1f1f1c; --ink: #ecebe6; --muted: #a09d95; --line: #33322e;
+      --accent: #6fcdb3; --accent-soft: #1d332d; --warn: #e79b5c; --warn-soft: #3a2a1c;
+      --bad: #ec8079; --bar-old: #56534c; --bar-new: #4fb69b; --bar-v2: #7f9be6; --code: #272724;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 24px; margin-bottom: 32px; }
+  .kicker { color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 8px 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 48px 0 12px; letter-spacing: -.005em; }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--muted); margin: 0; }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 24px 0 8px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.good b { color: var(--accent); }
+  .stat.bad b { color: var(--bad); }
+  .tablewrap { overflow-x: auto; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  tr.total td { font-weight: 700; }
+  td.low { color: var(--bad); }
+  figure { margin: 18px 0 22px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 8px; }
+  .note { background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 15px; }
+  .note.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 12px 0 18px; }
+  pre code { background: none; padding: 0; }
+  ul, ol { padding-left: 22px; margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="kicker">ML-Cube findings &middot; Phase 3 &middot; Turn model</div>
+  <h1>A per-frame turn model trained only on synthetic cubes reads turns on synthetic frames; on the real cube, not yet</h1>
+  <p class="lede">From a 160&nbsp;px crop around the detected cube, a 1.8M-parameter network says whether a layer is out of
+  line, which one, and by how much. On held-out renders it detects turning layers with AUC 0.95 and names the layer 67&ndash;69% of
+  the time; the angle is the weak part (12&ndash;16&deg; off, sign right 60&ndash;76% of the time). On real clips it fires on
+  most frames and its axis and angle flicker, so it is not yet usable by the move decoder without real training data.</p>
+  <p class="meta">15 December 2026 &middot; worktree of <code>phase-0-foundations</code> &middot; MacBook Pro M2 Pro, 16 GB &middot;
+  PyTorch 2.15 on MPS, coremltools 9.0 &middot; synthetic sets v1&ndash;v3, real clips of 21 November</p>
+</header>
+
+<div class="stats">
+  <div class="stat good"><b>0.95</b><span>turning AUC, held-out renders (both models)</span></div>
+  <div class="stat"><b>67&ndash;69%</b><span>axis and layer right when |angle| &gt; 10&deg; (chance 11%)</span></div>
+  <div class="stat bad"><b>12&ndash;16&deg;</b><span>mean angle error on turning frames (always 0: 24.9&deg;)</span></div>
+  <div class="stat good"><b>1.1 ms</b><span>per frame on Core ML, crop included (torch on MPS: 10 ms)</span></div>
+</div>
+
+<h2>What the model predicts, and why in this form</h2>
+<p>The output is a <code>TurnEstimate</code> (<code>mlcube/moves/turns.py</code>): P(turning), the turning layer as one of 9
+axis&times;layer classes, its angle, and the class probabilities. The axes are <em>camera-aligned</em>: the cube's own axes
+nearest to image right, image down and depth, picked by <code>geometry.canonical_rotation</code>. A crop's pixels determine
+them without colours or a full pose, which is why a per-frame network can be trained on them; the decoder maps them to
+R, U, M&hellip; with the pose track.</p>
+<ul>
+  <li><b>Angle as (sin 4&theta;, cos 4&theta;).</b> A layer looks the same every 90&deg;, so one frame can only show
+  &theta; in [&minus;45&deg;, 45&deg;), and &minus;45&deg; and +45&deg; are the same picture. Multiplying by 4 puts that range on a
+  full circle, so the regression target has no seam; the decoder unwraps the angle over time.</li>
+  <li><b>One angle per class, not per axis.</b> The angle is the layer's rotation relative to the other two thirds of the
+  cube, so the same broken seam reads +&theta; as layer +1 and &minus;&theta; as layer &minus;1. With one shared angle per
+  axis the network has to average the two when unsure, towards 0 (run A below never learned the angle). With 9 angles each
+  (axis, layer, angle) hypothesis stays self-consistent and the estimate takes the most likely class's angle.</li>
+  <li><b>Soft turning target.</b> A layer 2&deg; out looks like one in line. The turning target ramps from 0 at 3&deg; to 1 at
+  7&deg;, the class loss is weighted from 0 at 2&deg; to 1 at 8&deg;, and the angle is trained on every turning sample.
+  A cube with no turn is every layer at angle 0, so on those samples all nine angle heads learn 0: between turns the
+  angle rests near 0 (1.8&ndash;2.1&deg; on held-out still cubes), which is what an unwrapping decoder needs.</li>
+</ul>
+
+<h2>Data</h2>
+<p>All 14,400 Blender renders of sets v1&ndash;v3 (<code>tools/synth/render.py</code>); half have one layer mid-turn at an
+angle uniform in [&minus;45&deg;, 45&deg;), 16% of those the middle slice. <code>scripts/build_turn_dataset.py</code> keeps 11,867:
+it drops renders without a cube (875), cubes cut by the frame edge, with less than 75% of the projected cube inside the
+frame (1,638), and boxes under 40&nbsp;px (20). Labels are <code>to_camera_aligned(R, axis, layer, angle)</code>. Held out: the
+last 15% of v2 and of v3 by index, 1,025 crops, 445 of them turning by more than 5&deg; (74 middle slice); 10,842 train.</p>
+<p>Each sample is cut once around its box with 1.7&times; context into a 224&nbsp;px JPEG cache (171 MB), so training can
+still move the crop. Training and inference cut the network input with the same <code>crop_square</code>: a square of
+1.25&times; the box's longer side, resized to 160&nbsp;px. At training time the crop's scale is jittered &plusmn;15% and its
+position &plusmn;8%, because learned-detector boxes are looser or tighter than the renderer's. On top: the 8 flips and quarter
+rotations of the crop, each with its exact label change (checked in the tests against the transformed 3D scene: a mirror
+reverses the sense of turning), colour, blur, motion blur, low resolution, noise, JPEG and finger-like blobs.</p>
+<figure>
+  <img src="img/turn_synth_crops.jpg" alt="Twelve synthetic training crops with their camera-aligned labels">
+  <figcaption>Training crops (cache, before augmentation) with the camera-aligned label: axis (0 right, 1 down, 2 depth),
+  layer and angle. Green: the label box. v1 renders are often heavily blurred.</figcaption>
+</figure>
+
+<h2>Training: two problems on the way</h2>
+<p>Backbone: YOLO11-nano layers 0&ndash;10 (1.37M parameters) from <code>models/cube_det_v3.pt</code>, so it starts from
+features that already find this cube; no other pretrained weights were available offline. Head: a 1&times;1 convolution to
+64 channels, flattened (keeps <em>where</em> the broken seam is), 256 hidden units, 28 outputs. Batch 64, AdamW, cosine
+schedule, about 650 images/s on the M2 Pro GPU with 4 loader processes, 1.5 GB of GPU memory.</p>
+<figure>
+  <img src="img/turn_training.png" alt="Held-out turning AUC, axis-layer accuracy and angle error per epoch for four runs">
+  <figcaption>Held-out metrics per epoch. Dashed: the angle error of always answering 0; dotted: of knowing |&theta;|
+  exactly and guessing its sign.</figcaption>
+</figure>
+<ul>
+  <li><b>A, one angle per axis:</b> turning and class improved slowly, the angle stayed at 19&ndash;20&deg;, about what
+  averaging the two signs gives. Stopped at epoch 14.</li>
+  <li><b>B, one angle per class, learning rate 1.5e-3 everywhere:</b> collapsed in the first epochs. The backbone's
+  features became the same for every input (standard deviation across a batch 0.001, against 0.1 at the start), so
+  every output was a constant. Run A had the same rate and survived by luck.</li>
+  <li><b>C (<code>turn_v1</code>):</b> backbone learning rate 3e-4, head 1.5e-3, 2 warm-up epochs, gradients clipped at
+  norm 2. Stable; 40 epochs in 12.9 min. The epoch log now records the feature spread (<code>feat_std</code>) to catch
+  a collapse.</li>
+  <li><b>D (<code>turn_v1_p4</code>):</b> C plus the stride-16 features of backbone layer 6 in the head (10&times;10 cells
+  instead of 5&times;5; 2.6M parameters). Same turning and class accuracy, a clearly better angle. 35 epochs in
+  10.5 min.</li>
+</ul>
+
+<h2>Held-out results</h2>
+<p>Core ML models, held-out renders, crops cut from the label box (&ldquo;exact&rdquo;) and, in the last rows, from a box
+jittered as in training. No checkpoint was picked on these numbers: both are the last epoch.</p>
+<div class="tablewrap"><table>
+  <tr><th>Held-out (1,025 crops)</th><th>turn_v1</th><th>turn_v1_p4</th></tr>
+  <tr><td>Turning AUC (turning = |&theta;| &gt; 5&deg;)</td><td>0.951</td><td>0.954</td></tr>
+  <tr><td>Turning accuracy at P = 0.5</td><td>88.9%</td><td>89.0%</td></tr>
+  <tr><td>&nbsp;&nbsp;outside the 2&ndash;8&deg; ramp</td><td>90.2%</td><td>90.7%</td></tr>
+  <tr><td>Still cubes read as turning</td><td>4.6%</td><td>3.6%</td></tr>
+  <tr><td>Turns over 10&deg; missed</td><td>14.2%</td><td>14.7%</td></tr>
+  <tr><td>Axis and layer right, |&theta;| &gt; 10&deg; (388)</td><td>67.0%</td><td>69.1%</td></tr>
+  <tr><td>Axis right, |&theta;| &gt; 10&deg;</td><td>79.1%</td><td>79.1%</td></tr>
+  <tr class="total"><td>Angle sign right, 10&deg; &lt; |&theta;| &lt; 35&deg;</td><td class="low">60.1%</td><td>76.2%</td></tr>
+  <tr class="total"><td>Angle error, turning frames, true class's head</td><td class="low">15.6&deg;</td><td>12.3&deg;</td></tr>
+  <tr><td>Angle error, as the decoder gets it (predicted class)</td><td class="low">16.3&deg;</td><td>14.4&deg;</td></tr>
+  <tr><td>Angle read on still cubes</td><td>1.8&deg;</td><td>2.1&deg;</td></tr>
+  <tr><td>Jittered boxes: AUC / axis-layer / angle error</td><td>0.948 / 67.3% / 16.3&deg;</td><td>0.947 / 66.5% / 13.0&deg;</td></tr>
+  <tr><td>Core ML, ms per frame (crop + network)</td><td>1.1</td><td>1.1</td></tr>
+</table></div>
+
+<div class="tablewrap"><table>
+  <tr><th>Angle error by |&theta;| (true class's head)</th><th>n</th><th>turn_v1</th><th>turn_v1_p4</th></tr>
+  <tr><td>0&ndash;5&deg;</td><td>59</td><td>2.8&deg;</td><td>2.9&deg;</td></tr>
+  <tr><td>5&ndash;10&deg;</td><td>57</td><td>9.1&deg;</td><td>7.7&deg;</td></tr>
+  <tr><td>10&ndash;20&deg;</td><td>102</td><td>16.7&deg;</td><td>10.4&deg;</td></tr>
+  <tr><td>20&ndash;30&deg;</td><td>126</td><td>19.4&deg;</td><td>14.6&deg;</td></tr>
+  <tr><td>30&ndash;45&deg;</td><td>160</td><td>14.2&deg;</td><td>13.4&deg;</td></tr>
+</table></div>
+
+<h3>Where the errors are (turn_v1_p4)</h3>
+<ul>
+  <li><b>The angle's sign.</b> Ignoring the sign, |&theta;| is 10.4&deg; off; with it, 13.0&deg; (turns over 10&deg;). The answer is
+  closer to &minus;&theta; than to &theta; in 28% of turns: 16% for depth-axis turns (a face turning in the image plane,
+  clockwise or not is plain to see), 30% for the left-right axis and 38% for the up-down axis, where the sign depends on
+  which way a layer tips towards the camera. Depth-axis angles are 7.9&deg; off, up-down 17.8&deg;. In run C the sign was
+  right only 60% of the time; the finer features are what moved it.</li>
+  <li><b>Axis confusion.</b> Of 388 turns over 10&deg;, 79% get the axis; most misses put a depth-axis or left-right turn on
+  the other one (true rows, predicted columns: x 96/10/23, y 15/103/7, z 10/16/108). Middle slices vary most: 41%, 78%
+  and 56% right for x, y and z, on 17&ndash;25 samples each.</li>
+  <li><b>Pose.</b> Class accuracy drops from 80% for cubes within 20&deg; of a face-on view to 36% beyond 50&deg;, where which
+  cube axis is &ldquo;nearest to image right&rdquo; is itself nearly a tie; about a quarter of the renders are close to
+  such a tie. A solver looking at the camera is mostly in the easy range.</li>
+</ul>
+
+<h2>Real clips</h2>
+<p><code>scripts/probe_turns.py</code> runs the learned detector (<code>cube_det_v3.mlpackage</code>) and the turn model on
+every frame of <code>slow_turns_00</code>&ndash;<code>03</code> and <code>fast_turns_00</code> (10,003 frames, cube found in
+94&ndash;100%). These clips have no turn labels, so the numbers below only describe how steady the readings are; the plots
+and crops were checked by eye.</p>
+<figure>
+  <img src="img/turn_real_trace.png" alt="P(turning), angle and axis-layer over 10 seconds of a real clip">
+  <figcaption>Ten seconds of <code>slow_turns_00</code> read by turn_v1. A clean quarter turn would be a stretch of high
+  P(turning) with one colour in the bottom row and an angle that runs to &plusmn;45&deg;, jumps sign and returns to 0.</figcaption>
+</figure>
+<figure>
+  <img src="img/turn_real_strip.jpg" alt="Six real crops during a left-layer turn and a top-layer turn, read by both models">
+  <figcaption><code>slow_turns_00</code>, 9.7&ndash;10.9 s: a left-layer turn, then the top layer turning (camera-aligned
+  y&minus;1). Red text: read as turning. turn_v1 names y&minus;1 on three of the four top-layer frames; turn_v1_p4 on two,
+  and calls the other two the middle slice y0.</figcaption>
+</figure>
+<div class="tablewrap"><table>
+  <tr><th>5 real clips, per frame with a cube</th><th>turn_v1</th><th>turn_v1_p4</th></tr>
+  <tr><td>Frames read as turning</td><td>50&ndash;78%</td><td>64&ndash;92%</td></tr>
+  <tr><td>Turning on/off switches per second</td><td>7&ndash;12</td><td>4&ndash;12</td></tr>
+  <tr><td>Same axis-layer on the next frame (both turning)</td><td>52&ndash;62%</td><td>51&ndash;65%</td></tr>
+  <tr><td>Turning frames read as a middle slice</td><td>27&ndash;46%</td><td>35&ndash;67%</td></tr>
+  <tr><td>Turning frames with |angle| &gt; 38&deg;</td><td>37&ndash;45%</td><td>17&ndash;30%</td></tr>
+</table></div>
+<ul>
+  <li><b>There is signal.</b> When a layer is visibly out of line, the class is often right: top-layer turns read as
+  y&minus;1, left-layer turns as x&minus;1. From 10.1 to 10.9 s turn_v1 says y&minus;1 on most frames, but the angle jumps
+  between about &minus;5&deg; and &minus;40&deg; from one frame to the next instead of ramping.</li>
+  <li><b>It fires on still cubes.</b> P(turning) is above 0.5 on most frames, including plainly still ones, and switches
+  7&ndash;12 times a second. On renders only 4% of still cubes fire.</li>
+  <li><b>Axis and angle flicker.</b> Consecutive turning frames agree on the class only 52&ndash;65% of the time; middle
+  slices, 16% of synthetic turns and rare in these clips, take a quarter to two thirds of the readings; many angles sit near
+  &plusmn;45&deg;, where (sin 4&theta;, cos 4&theta;) ends up when the network is unsure.</li>
+  <li><b>Better on renders is worse here.</b> turn_v1_p4 wins every synthetic angle number but fires more on real frames
+  and calls more middle slices. Its finer features likely latch onto how rendered pieces meet (gaps, bevels), which the
+  real stickerless cube does differently. Held-out renders do not rank models for real use; a labelled real set has to.</li>
+</ul>
+<div class="note warn"><b>Bottom line for the decoder.</b> On renders the turning probability and class are usable and the
+angle is rough; on the real cube neither model is good enough to decode moves from. <code>turn_v1</code> is the default
+because it is the steadier of the two on real frames, not because of its held-out numbers.</div>
+
+<h2>Core ML</h2>
+<p><code>scripts/export_turn_model.py</code> traces the network (<code>torch.jit.trace</code>) and converts it to an ML
+program with coremltools 9.0, which warns that PyTorch 2.15 is untested but converts without errors. Input
+<code>image</code> (1, 3, 160, 160) RGB in 0..1, output <code>heads</code> (1, 28); crop size and margin are in the package
+metadata. Core ML computes in float16: outputs differ from torch by up to 0.1 on random inputs, and the held-out numbers
+match torch's to within half a point. A frame costs 1.1 ms with Core ML (0.3 ms of it the network) against 10&ndash;11 ms
+for torch on MPS at batch 1, so <code>TurnModel</code> should be given the <code>.mlpackage</code>.</p>
+
+<h2>Limitations</h2>
+<ul>
+  <li>Synthetic only. Nothing here is measured on labelled real frames; the real-clip section is label-free.</li>
+  <li>Short training: 35&ndash;40 epochs, about 6,000 steps, under a 45-minute GPU budget for the whole study. The angle was
+  still improving slowly in run D.</li>
+  <li>The held-out split comes from the same renderer as the training set (later indices of v2 and v3), so it measures
+  fitting the renderer, not generalising beyond it.</li>
+  <li>One frame at a time: motion blur, which in real fast turns is often the clearest sign of which layer is moving, is
+  only a training augmentation, and no temporal context is used.</li>
+</ul>
+
+<h2>Next steps</h2>
+<ol>
+  <li><b>Real labels from prompted drills.</b> The app knows which move it asked for. Recording drills (&ldquo;R&rdquo;,
+  &ldquo;U'&rdquo;, &hellip;) gives axis, layer and direction for every turn, and the angle up to timing, for free. A few hundred
+  turns would give a real validation set first (to rank models) and then fine-tuning data.</li>
+  <li><b>Close the look gap in the renderer.</b> The real cube's rounded stickerless pieces, the dark gaps between them and
+  hands covering two sides are what the model sees on every real frame; still real cubes being read as turning points
+  at those. Render with real-cube textures and hand occlusions, and add still-cube real frames as negatives (they need no
+  labels: the empty, near and far clips).</li>
+  <li><b>Angle.</b> Keep the stride-16 features; try angle bins (classification) instead of regression, which keeps both
+  signs as separate peaks instead of averaging them, and give the decoder per-class angles (see below).</li>
+  <li><b>Use time.</b> Feed two or three consecutive crops, or a frame difference, so the moving layer stands out; the
+  decoder's unwrapping already needs consecutive frames.</li>
+</ol>
+
+<h2>How to reproduce</h2>
+<pre><code># crops + labels (11 s with 6 processes)
+python scripts/build_turn_dataset.py data/synth/v1 data/synth/v2 data/synth/v3 \
+    --out data/annotated/turn_v1 --holdout v2:0.85 v3:0.85
+# train: C (turn_v1) and D (turn_v1_p4)
+python scripts/train_turn_model.py data/annotated/turn_v1 --name turn_v1 --init models/cube_det_v3.pt --epochs 40
+python scripts/train_turn_model.py data/annotated/turn_v1 --name turn_v1_p4 --arch yolo11n_p4 \
+    --init models/cube_det_v3.pt --epochs 35
+# Core ML, then held-out numbers through the same TurnModel the app uses
+python scripts/export_turn_model.py models/turn_v1.pt
+python scripts/train_turn_model.py data/annotated/turn_v1 --eval models/turn_v1.mlpackage
+# real clips: traces, plots and crop sheets in runs/turn_v1/probe/
+python scripts/probe_turns.py data/raw/20261121/slow_turns_0*.mp4 data/raw/20261121/fast_turns_00.mp4 \
+    --detector models/cube_det_v3.mlpackage --model models/turn_v1.mlpackage --out runs/turn_v1/probe</code></pre>
+
+<footer>Raw results (not in git): <code>runs/turn_v1/</code> and <code>runs/turn_v1_p4/</code> (<code>run_record.json</code>,
+<code>epochs.jsonl</code>, <code>eval.json</code>, <code>eval_coreml.json</code>, <code>probe/</code>); runs A and B as
+<code>runs/turn_v1/attempt*</code>. Models: <code>models/turn_v1*.{pt,json,mlpackage}</code>. Code:
+<code>src/mlcube/moves/turn_model.py</code>. Earlier findings: <a href="phase-0-1-cube-detection.html">cube detection</a>,
+<a href="training-speed.html">training speed</a>.</footer>
+
+</main>
+</body>
+</html>

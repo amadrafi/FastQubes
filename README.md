@@ -12,11 +12,11 @@ Models run on-device with **Apple Core ML** (target: MacBook Pro M2, Neural Engi
 
 | Phase | Goal | Status |
 |------|------|--------|
-| 0. Foundations | Clip recording, replayable evaluation, ML environment | In progress |
-| 1. Learned detection + pose | Find the cube at any size and angle; Core ML models trained on synthetic data | Next |
-| 2. Face reconstruction | Free-form scan to a full legal state | Planned |
-| 3. Turn tracking | Timestamped moves in standard notation, solved detection | Planned |
-| 4. CFOP analytics | Cross / F2L / OLL / PLL split with times, TPS and pauses | Planned |
+| 0. Foundations | Clip recording, replayable evaluation, ML environment | Done |
+| 1. Learned detection + pose | Find the cube at any size and angle; Core ML models trained on synthetic data | Box detector done; pose net next |
+| 2. Face reconstruction | Free-form scan to a full legal state | Live app working on recorded clips |
+| 3. Turn tracking | Timestamped moves in standard notation, solved detection | Pipeline built; turn model synthetic-only |
+| 4. CFOP analytics | Cross / F2L / OLL / PLL split with times, TPS and pauses | TPS, move counts, pauses done |
 | 5. Replay viewer | Rewatch a solve on a digital cube with a stage timeline | Planned |
 | 6. Native app | SwiftUI + Core ML macOS app | Planned |
 
