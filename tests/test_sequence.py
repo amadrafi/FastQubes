@@ -1,0 +1,138 @@
+import numpy as np
+import pytest
+
+from mlcube.moves.sequence import (
+    BLOCKS,
+    Heard,
+    SequenceDecoder,
+    align_tokens,
+    build_sequence_net,
+    context_of,
+    decode,
+    join_doubles,
+    move_prior,
+    read_out,
+)
+from mlcube.moves.tokens import BLANK, N_TOKENS, token
+
+
+def _probs(symbols):
+    p = np.full((len(symbols), N_TOKENS), 0.001)
+    p[np.arange(len(symbols)), symbols] = 0.9
+    return p
+
+
+def test_read_out_merges_repeats_and_drops_blanks():
+    heard = read_out(_probs([0, 0, 5, 5, 5, 0, 5, 9, 9, 0]), offset=100)
+    assert [(h.token, h.first, h.last) for h in heard] == [
+        (5, 102, 104), (5, 106, 106), (9, 107, 108)]  # fmt: skip
+    assert read_out(_probs([0] * 5)) == []
+
+
+@pytest.mark.parametrize("blocks", [BLOCKS, ((1, 5), (2, 5), (3, 5), (1, 3))])
+def test_network_sees_only_its_context(blocks):
+    torch = pytest.importorskip("torch")
+    net = build_sequence_net(6, width=16, blocks=blocks).eval()
+    x = torch.randn(1, 6, 60)
+    with torch.no_grad():
+        before = net(x)
+        x[:, :, 30] += 5
+        changed = (net(x) - before).abs().amax(1)[0] > 1e-6
+    assert before.shape == (1, N_TOKENS, 60)
+    seen = np.flatnonzero(changed.numpy())
+    assert seen.min() == 30 - context_of(blocks) and seen.max() == 30 + context_of(blocks)
+
+
+class EchoModel:
+    """A stand-in network: each frame's one feature is the symbol to write."""
+
+    context = 7
+
+    def probabilities(self, features):
+        return _probs(features[:, 0].astype(int))
+
+
+def test_streaming_gives_the_same_moves_as_reading_the_whole_clip():
+    symbols = [0] * 5 + [7] * 3 + [0] * 2 + [7] * 2 + [12] * 4 + [0] * 3 + [3]
+    dec, out, when = SequenceDecoder(EchoModel()), [], []
+    for i, s in enumerate(symbols):
+        new = dec.update(np.array([float(s)]), i / 60)
+        out += new
+        when += [i] * len(new)
+    out += dec.flush()
+    want = read_out(_probs(symbols))
+    assert [m[0] for m in out] == [h.token for h in want] == [7, 7, 12, 3]
+    assert [round(m[1] * 60) for m in out] == [h.first for h in want]
+    assert when[0] == 8 + EchoModel.context  # once it has ended, plus the context
+    assert dec.update(np.array([0.0]), 9.0) == []  # flushed: ready for a new clip
+    assert BLANK == 0
+
+
+def test_align_places_known_moves_where_the_network_hears_them():
+    p = _probs([0, 0, 5, 5, 0, 5, 9, 0, 0])
+    got = align_tokens(p, [5, 5, 9])
+    assert [(h.token, h.first, h.last) for h in got] == [(5, 2, 3), (5, 5, 5), (9, 6, 6)]
+    assert all(h.score > 0.8 for h in got)
+
+
+def test_align_uses_the_known_order_where_the_network_is_unsure():
+    p = _probs([0, 0, 5, 0, 0, 0, 0, 9, 0])
+    p[4, 7] = 0.3  # a move it half hears, and would not write down by itself
+    got = align_tokens(p, [5, 7, 9])
+    assert [(h.token, h.first) for h in got] == [(5, 2), (7, 4), (9, 7)]
+    assert got[1].score < 0.5
+    with pytest.raises(ValueError, match="do not fit"):
+        align_tokens(_probs([0, 0]), [5, 6, 7])
+
+
+def test_two_quick_flicks_are_one_double():
+    q, other, double = token(0, [0], 1), token(2, [-1], 1), token(0, [0], 2)
+    heard = [Heard(q, 0, 2, 0.9), Heard(q, 9, 10, 0.8), Heard(other, 14, 15, 0.9),
+             Heard(q, 20, 21, 0.9), Heard(q, 60, 61, 0.9), Heard(double, 64, 66, 0.9)]  # fmt: skip
+    got = join_doubles(heard, gap=12)
+    assert [h.token for h in got] == [double, other, q, q, double]
+    assert (got[0].first, got[0].last, got[0].score) == (0, 10, 0.8)
+    three = join_doubles([Heard(q, i, i, 1.0) for i in (0, 5, 10)], gap=12)
+    assert [h.token for h in three] == [double, q]
+
+
+def test_decode_without_a_prior_is_reading_the_best_symbols():
+    rng = np.random.default_rng(1)
+    for _ in range(20):
+        p = rng.dirichlet(np.full(N_TOKENS, 0.1), size=30)
+        want = [(h.token, h.first, h.last) for h in read_out(p)]
+        assert [(h.token, h.first, h.last) for h in decode(p)] == want
+
+
+def test_the_prior_drops_a_doubtful_move_that_undoes_the_last():
+    r, back, u = token(0, [1], 1), token(0, [1], -1), token(1, [-1], 1)
+    p = _probs([0, r, r, 0, 0, back, 0, 0, u, 0])
+    p[5] = 0.001
+    p[5, back], p[5, BLANK] = 0.5, 0.4  # just above "nothing"
+    assert [h.token for h in decode(p)] == [r, back, u]
+    assert [h.token for h in decode(p, move_prior(undo=-2))] == [r, u]
+    assert [h.token for h in decode(p, move_prior(insert=-1))] == [r, u]
+    clear = _probs([0, r, r, 0, 0, back, back, 0, u, 0])
+    assert [h.token for h in decode(clear, move_prior(undo=-2))] == [r, back, u]
+    w = move_prior(undo=-2, again=-1)
+    assert w[r, back - 1] == -2 and w[r, r - 1] == 0 and w[r, token(0, [1], 2) - 1] == -1
+    assert w[0].max() == 0 and w[r, u - 1] == 0
+
+
+class HalfSure(EchoModel):
+    """Like EchoModel, but only half sure of symbol 9 (0.4 nothing)."""
+
+    def probabilities(self, features):
+        p = _probs(features[:, 0].astype(int))
+        doubt = features[:, 0] == 9
+        p[doubt, 9], p[doubt, BLANK] = 0.5, 0.4
+        return p
+
+
+def test_weighing_nothing_more_drops_a_half_heard_move():
+    symbols = [0] * 3 + [7] * 2 + [0] * 3 + [9] * 2 + [0] * 3
+    for blank, want in ((1.0, [7, 9]), (1.5, [7])):
+        dec = SequenceDecoder(HalfSure(), blank)
+        out = [m for i, s in enumerate(symbols) for m in dec.update(np.array([float(s)]), i / 60)]
+        assert [m[0] for m in out + dec.flush()] == want
+        assert len(dec.log) == len(symbols)

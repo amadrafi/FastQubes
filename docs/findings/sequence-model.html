@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML-Cube findings: reading moves as a sequence</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --ink: #1d1c1a; --muted: #67645e; --line: #e4e1da;
+    --accent: #1f6f5c; --accent-soft: #dcefe9; --warn: #b4581a; --warn-soft: #f8e9dc;
+    --bad: #a8322d; --bar-old: #c9c4b8; --bar-new: #1f6f5c; --bar-v2: #2f4f9e; --code: #f2f0ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --surface: #1f1f1c; --ink: #ecebe6; --muted: #a09d95; --line: #33322e;
+      --accent: #6fcdb3; --accent-soft: #1d332d; --warn: #e79b5c; --warn-soft: #3a2a1c;
+      --bad: #ec8079; --bar-old: #56534c; --bar-new: #4fb69b; --bar-v2: #7f9be6; --code: #272724;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 24px; margin-bottom: 32px; }
+  .kicker { color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 8px 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 48px 0 12px; letter-spacing: -.005em; }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--muted); margin: 0; }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 24px 0 8px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.good b { color: var(--accent); }
+  .stat.bad b { color: var(--bad); }
+  .tablewrap { overflow-x: auto; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  tr.total td { font-weight: 700; }
+  td.low { color: var(--bad); }
+  figure { margin: 18px 0 22px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 8px; }
+  .note { background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 15px; }
+  .note.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 12px 0 18px; }
+  pre code { background: none; padding: 0; }
+  ul, ol { padding-left: 22px; margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">ML-Cube findings &middot; Phase 3 &middot; Sequence model</div>
+  <h1>Reading moves like words: 72% right at full speed, up from 43%, with wide moves and slices</h1>
+  <p class="lede">At speed a quarter turn lasts three or four frames, too few to measure an angle. A small network trained the
+  way speech recognisers are, on drills where only the order of the moves is known, reads all 54 kinds of move and gets
+  fast face turns nearly right. Rotations and slices still need more examples.</p>
+  <p class="meta">17 December 2026 &middot; MacBook Pro M2 Pro, 16 GB &middot; follows <a href="turn-tracking-real.html">turn tracking on the real cube</a></p>
+
+<div class="stats">
+  <div class="stat good"><b>72%</b><span>of 347 moves right on 13 test clips no model trained on (angle reader: 43%)</span></div>
+  <div class="stat good"><b>100%</b><span>on R U R' U' at 11 to 12 TPS (56 moves)</span></div>
+  <div class="stat"><b>4.6 ms</b><span>per frame for reading moves, through the live pipeline</span></div>
+  <div class="stat bad"><b>2 of 18</b><span>whole-cube rotations right</span></div>
+</div>
+
+<h2>Results</h2>
+<p>Drills recorded on 16 December at 60 fps, run through the live pipeline (<code>scripts/evaluate_drills.py</code>). Accuracy is
+1 &minus; edit distance / moves: missed, wrong and invented moves all count.</p>
+<div class="tablewrap"><table>
+  <tr><th style="text-align:left;white-space:normal">Test clip</th><th>Moves</th><th>TPS</th><th>Angle reader (turn_v4)</th><th>Sequence model (turn_v6 + seq_v3)</th></tr>
+  <tr><td>R U R' U'</td><td>24</td><td>11.7</td><td>71%</td><td>100%</td></tr>
+  <tr><td>R U R' U'</td><td>32</td><td>10.9</td><td>69%</td><td>100%</td></tr>
+  <tr><td>T-perm</td><td>84</td><td>9.5</td><td>56%</td><td>75%</td></tr>
+  <tr><td>R' F R F'</td><td>24</td><td>6.1</td><td>25%</td><td>79%</td></tr>
+  <tr><td>OLL with M' and Rw'</td><td>27</td><td>7.5</td><td>41%</td><td>78%</td></tr>
+  <tr><td>Rw U2 R' U' R U' Rw'</td><td>42</td><td>6.8</td><td>40%</td><td>64%</td></tr>
+  <tr><td>x R U R' U' x'</td><td>36</td><td>3.1</td><td>33%</td><td>72%</td></tr>
+  <tr><td>S R2 S' R2</td><td>12</td><td>1.8</td><td>33%</td><td>58%</td></tr>
+  <tr><td>Ua-perm (M, M2)</td><td>42</td><td>3.8</td><td>10%</td><td>33%</td></tr>
+  <tr><td>L</td><td>6</td><td>1.2</td><td>67%</td><td>100%</td></tr>
+  <tr><td>U'</td><td>6</td><td>1.2</td><td>67%</td><td>100%</td></tr>
+  <tr><td>F'</td><td>6</td><td>1.4</td><td>33%</td><td>67%</td></tr>
+  <tr><td>y</td><td>6</td><td>0.6</td><td>0%</td><td>0%</td></tr>
+  <tr class="total"><td>All</td><td>347</td><td></td><td>43%</td><td>72%</td></tr>
+</table></div>
+<p>While the cube is only rotated, it invents 3 to 8 turns a minute (angle reader: 8 to 11).
+By kind of move, the same model gets about 84% of face turns, 10 of 15 wide moves, a third of slices and 2 of 18 rotations.</p>
+<figure><img src="img/seq_app.jpg" alt="The live app reading an OLL with slices and wide moves"><figcaption>The app on a test clip: an OLL with
+<code>M'</code> and <code>Rw'</code> at 7.5 TPS. One <code>Rw'</code> was read as <code>Rw</code>.</figcaption></figure>
+
+<h2>How it works</h2>
+<ol>
+  <li>The turn model (<code>turn_v6</code>) looks at three frames and was also taught to name all 54 moves directly.</li>
+  <li>A small network (<code>moves/sequence.py</code>) reads its inner features for 7 frames to either side and writes a move or nothing for each frame.
+  It is trained with CTC, which needs only the order of the moves.</li>
+  <li>Two quick flicks of one layer become one double: <code>M' M'</code> is <code>M2</code>.</li>
+</ol>
+<p>The narrow view is deliberate: with much more it could learn the drills by heart. On algorithms left out of training it
+scored 66.5%.</p>
+
+<h2>What did not help</h2>
+<p>Compared on left-out algorithms, without the test clips: a wider view (10 or 13 frames) and three voting networks scored
+62 to 65%, the same as the simple version within chance. More recordings are worth more than more network.</p>
+
+<h2>Wrong labels, and how they were found</h2>
+<p>Four clips did not hold the number of repeats the recorder asked for. Ending solved had seemed proof enough, but some drills are
+solved again after three repeats. The repeats were counted without any move model, from the colour of the sticker facing
+the camera, which every slice and wide move changes. One of these clips was in training and had taught twice as many
+<code>S</code> moves as were made. The counts are in <code>REPS</code> in <code>scripts/cache_turn_features.py</code>.</p>
+
+<h2>Limitations</h2>
+<ul>
+  <li>Test and training drills share one person, cube, desk and day, and several algorithms. A real solve is not measured yet.</li>
+  <li>Small groups swing by chance: wide moves scored 12, 14 and 10 of 15 with three models in a row.</li>
+  <li>Tilting the cube so that another face points at the camera, as for <code>B</code> turns, still names the turn after the wrong face.</li>
+</ul>
+
+<h2>Next steps</h2>
+<ol>
+  <li>Record rotations (<code>x y z</code>) and slices: there are 6 real rotations in training today.</li>
+  <li>Record whole solves from a scanned scramble, which end solved: a check on every move at once.</li>
+  <li>Use the scanned state to rule out impossible readings, and follow how the cube is held (<code>moves/orientation.py</code>).</li>
+</ol>
+
+<h2>How to reproduce</h2>
+<pre><code>python scripts/cache_turn_features.py --model models/turn_v6.pt --out data/annotated/seq_v2
+python scripts/train_sequence_model.py data/annotated/seq_v2 --name seq_v3 --epochs 14
+python scripts/export_turn_model.py models/turn_v6.pt --inner
+python scripts/evaluate_drills.py --turn-model models/turn_v6.mlpackage --sequence-model models/seq_v3.pt</code></pre>
+<footer>Raw results (not in git): <code>runs/seq_v3/drills.json</code>, <code>runs/turn_v4/drills.json</code>, <code>runs/cv_*.log</code>.</footer>
+</main>
+</body>
+</html>
