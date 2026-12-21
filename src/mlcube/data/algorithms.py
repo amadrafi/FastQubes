@@ -1,7 +1,8 @@
 """Named algorithms used for synthetic solves and prompted drills.
 
-No wide moves: a wide turn moves two layers against one, which a single-layer turn label
-(``mlcube.moves.turns``) cannot express. Every drill has a small order (applying it 2-6 times
+``ALGORITHMS`` has no wide moves: a wide turn moves two layers against one, which a
+single-layer turn label (``mlcube.moves.turns``) cannot express. The drills do have them.
+Every drill has a small order (applying it 2-6 times
 returns to the start), so a drill whose reps are a multiple of it must end where it started.
 """
 
@@ -51,8 +52,32 @@ DRILLS = {
     "uaperm": ALGORITHMS["uaperm"],
     "y": "y",
     "x": "x",
+    # Wide moves, S and whole-cube rotations. The real algorithms first, then single moves
+    # (pause between those: two quick Rw look like one Rw2).
+    "fat_sexy": "Rw U Rw' U'",
+    "fat_sune": "Rw U R' U R U2 Rw'",
+    "fat_antisune": "Rw U2 R' U' R U' Rw'",
+    "fat_left": "Lw' U' L U' L' U2 Lw",
+    "oll_line": "Fw R U R' U' Fw'",
+    "oll_h": "R U R' U' M' U R U' Rw'",
+    "uw_comm": "R Uw R' Uw'",
+    "s_comm": "S R2 S' R2",
+    "s_u": "S U2 S' U2",
+    "x_sexy": "x R U R' U' x'",
+    "z_insert": "R U R' z U' R U z'",
+    "z_x": "z x",
+    "y_z": "y z",
+    **{f + "w": f + "w" for f in "RLUF"},
+    **{f + "wp": f + "w'" for f in "RLUF"},
+    "S": "S",
+    "Sp": "S'",
+    "z": "z",
+    "zp": "z'",
+    "xp": "x'",
+    "yp": "y'",
 }
 
 # Where the camera is relative to the solver. facing: webcam on the monitor looking at the
-# solver (sees the cube's B and U faces); behind: over the shoulder (F and U); top_down: above.
-VIEWS = ("facing", "behind", "top_down")
+# solver (sees the cube's B and U faces); behind: over the shoulder (F and U); top_down: above,
+# solver at the bottom of the image; overhead: above, solver at the top (``moves/view.py``).
+VIEWS = ("overhead", "facing", "behind", "top_down")

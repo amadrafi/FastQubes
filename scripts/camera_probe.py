@@ -2,26 +2,16 @@
 
     python scripts/camera_probe.py --width 1920 --height 1080 --fps 60
 
-No frames are saved or shown.
+No frames are saved or shown. The other scripts take the index printed here, or part of the
+name (``--camera "Link 2C"``), which stays right when devices are plugged in or out.
 """
 
 import argparse
-import re
-import shutil
-import subprocess
 import time
 
 import cv2
 
-
-def device_names() -> dict[int, str]:
-    """Camera names by index (same order OpenCV uses), if ffmpeg is installed."""
-    if not shutil.which("ffmpeg"):
-        return {}
-    cmd = ["ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]
-    out = subprocess.run(cmd, capture_output=True, text=True).stderr
-    video = out.split("AVFoundation audio devices")[0]
-    return {int(i): name for i, name in re.findall(r"\[(\d+)\] (.+)", video)}
+from mlcube.capture.webcam import camera_names
 
 
 def probe(index: int, width: int, height: int, fps: int, seconds: float) -> str | None:
@@ -53,7 +43,7 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=3.0)
     parser.add_argument("--max-index", type=int, default=3)
     args = parser.parse_args()
-    names = device_names()
+    names = camera_names()
     for i in range(args.max_index + 1):
         if names and i not in names:
             continue

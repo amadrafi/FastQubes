@@ -10,6 +10,35 @@ import cv2
 import numpy as np
 
 
+def camera_names() -> dict[int, str]:
+    """Camera names by the index ``cv2.VideoCapture`` uses, or {} if OpenCV cannot list them.
+
+    OpenCV sorts cameras by device ID, so other tools (ffmpeg, System Settings) may number
+    them differently."""
+    lister = getattr(cv2.videoio_registry, "enumerateDevices", None)
+    if lister is None:  # OpenCV before 5.1
+        return {}
+    return {d.cam_idx: d.cam_name for d in lister(cv2.CAP_AVFOUNDATION)}
+
+
+def camera_arg(text: str) -> int | str:
+    """``--camera`` value: an index, or part of a camera's name."""
+    return int(text) if text.isdigit() else text
+
+
+def find_camera(camera: int | str) -> int:
+    """Index of the camera given by index or by part of its name (any case)."""
+    if isinstance(camera, int):
+        return camera
+    names = camera_names()
+    hits = [i for i, name in names.items() if camera.lower() in name.lower()]
+    if len(hits) != 1:
+        listing = ", ".join(f"{i}: {n}" for i, n in names.items()) or "none listed"
+        problem = "matches several cameras" if hits else "matches no camera"
+        raise RuntimeError(f"--camera {camera!r} {problem} ({listing})")
+    return hits[0]
+
+
 @dataclass
 class Frame:
     image: np.ndarray  # BGR, HxWx3
@@ -20,8 +49,8 @@ class Frame:
 class Webcam:
     """Context-managed webcam. Requests HD resolution by default."""
 
-    def __init__(self, camera: int = 0, width: int = 1920, height: int = 1080, fps: int = 60):
-        self.camera = camera
+    def __init__(self, camera: int | str = 0, width: int = 1920, height: int = 1080, fps: int = 60):
+        self.camera = find_camera(camera)
         self.width, self.height, self.fps = width, height, fps
         self.read_timeout = 3.0  # seconds without a frame before the stream is considered dead
         self._cap: cv2.VideoCapture | None = None

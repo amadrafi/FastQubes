@@ -64,6 +64,13 @@ class VideoFile:
         assert self._cap is not None
         return float(self._cap.get(cv2.CAP_PROP_FPS)) or 30.0
 
+    @property
+    def frame_count(self) -> int:
+        """Frames in the file, as its container says (0 when it does not say)."""
+        assert self._cap is not None, "Call open() first"
+        n = self._cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        return int(n) if 0 < n < 1e9 else 0  # NaN or nonsense: unknown
+
     def frames(self) -> Iterator[Frame]:
         assert self._cap is not None, "Call open() first"
         ts, nominal = self._timestamps, self.fps

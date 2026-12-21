@@ -15,13 +15,13 @@ import cv2
 
 from mlcube.capture.recorder import CaptureThread, finish, next_clip_path
 from mlcube.capture.video import ClipWriter
-from mlcube.capture.webcam import Webcam
+from mlcube.capture.webcam import Webcam, camera_arg
 from mlcube.viz import GREEN, ORANGE, RED, label
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--camera", type=camera_arg, default=0)
     parser.add_argument("--width", type=int, default=1920)
     parser.add_argument("--height", type=int, default=1080)
     parser.add_argument("--fps", type=int, default=60)

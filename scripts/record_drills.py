@@ -8,7 +8,7 @@ looking at you, behind = over your shoulder, top_down = above the cube), which
 need not start solved, but hold it still at the start and end, and do exactly the reps shown:
 a slip makes the clip's ground truth wrong, so stop and record it again.
 
-    python scripts/record_drills.py --camera 1 --view facing --reps 6
+    python scripts/record_drills.py --camera 1 --view overhead --reps 6
 
 Keys: SPACE start / stop | n / p next / previous drill | + / - reps | v view | q quit
 """
@@ -21,7 +21,7 @@ import cv2
 
 from mlcube.capture.recorder import CaptureThread, finish
 from mlcube.capture.video import ClipWriter
-from mlcube.capture.webcam import Webcam
+from mlcube.capture.webcam import Webcam, camera_arg
 from mlcube.data.algorithms import DRILLS, VIEWS
 from mlcube.data.turn_sequences import DrillMenu, drill_clip_path
 from mlcube.viz import CYAN, GREEN, ORANGE, RED, WHITE, label
@@ -29,12 +29,12 @@ from mlcube.viz import CYAN, GREEN, ORANGE, RED, WHITE, label
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--camera", type=camera_arg, default=0)
     parser.add_argument("--width", type=int, default=1920)
     parser.add_argument("--height", type=int, default=1080)
     parser.add_argument("--fps", type=int, default=60)
     parser.add_argument("--session", default=time.strftime("%Y%m%d"))
-    parser.add_argument("--view", default="facing", choices=VIEWS)
+    parser.add_argument("--view", default="overhead", choices=VIEWS)
     parser.add_argument("--reps", type=int, default=6, help="6 returns every drill to its start")
     parser.add_argument("--drill", default="sexy", choices=list(DRILLS))
     args = parser.parse_args()
