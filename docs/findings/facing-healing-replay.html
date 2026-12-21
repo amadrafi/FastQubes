@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML-Cube findings: how the cube is held, healing and replay</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --ink: #1d1c1a; --muted: #67645e; --line: #e4e1da;
+    --accent: #1f6f5c; --accent-soft: #dcefe9; --warn: #b4581a; --warn-soft: #f8e9dc;
+    --bad: #a8322d; --bar-old: #c9c4b8; --bar-new: #1f6f5c; --bar-v2: #2f4f9e; --code: #f2f0ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --surface: #1f1f1c; --ink: #ecebe6; --muted: #a09d95; --line: #33322e;
+      --accent: #6fcdb3; --accent-soft: #1d332d; --warn: #e79b5c; --warn-soft: #3a2a1c;
+      --bad: #ec8079; --bar-old: #56534c; --bar-new: #4fb69b; --bar-v2: #7f9be6; --code: #272724;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 24px; margin-bottom: 32px; }
+  .kicker { color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 8px 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 48px 0 12px; letter-spacing: -.005em; }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--muted); margin: 0; }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 24px 0 8px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.good b { color: var(--accent); }
+  .stat.bad b { color: var(--bad); }
+  .tablewrap { overflow-x: auto; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  tr.total td { font-weight: 700; }
+  td.low { color: var(--bad); }
+  figure { margin: 18px 0 22px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 8px; }
+  .note { background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 15px; }
+  .note.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 12px 0 18px; }
+  pre code { background: none; padding: 0; }
+  ul, ol { padding-left: 22px; margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">ML-Cube findings &middot; Phase 3 &amp; 4 &middot; Facing, healing, replay</div>
+  <h1>Knowing how the cube is held lets a solve heal itself: 91% of moves right on test drills, up from 76%</h1>
+  <p class="lede">The colours on top tell which way the cube is held and which stickers are where. With that, the moves
+  read from the camera can be repaired between the scanned start and the solved end. Without it, a 60-move solve has
+  far too many possible repairs. The app now saves every solve with what the models saw, heals it in the background
+  and plays it back as an animated cube.</p>
+  <p class="meta">19 December 2026 &middot; MacBook Pro M2 Pro, 16 GB &middot; follows <a href="sequence-model.html">reading moves as a sequence</a></p>
+
+<div class="stats">
+  <div class="stat good"><b>90.8%</b><span>of 249 moves right after healing, 7 multi-move test drills (76.3% as read before)</span></div>
+  <div class="stat good"><b>0</b><span>invented turns a minute with the cube held still (was 8 and 3), new reading model</span></div>
+  <div class="stat good"><b>10 of 11</b><span>test clips: the hold at the first move found from the colours</span></div>
+  <div class="stat bad"><b>0 of 6</b><span>old real solves healed: saved before traces and colours were kept</span></div>
+</div>
+
+<h2>What changed</h2>
+<ul>
+  <li><b>How the cube is held</b> (<code>moves/hold.py</code>, <code>moves/facing.py</code>). The scan names faces by
+  colour; a solver's moves are named by where a layer is held. Up to now nothing connected the two, so a solve's moves could
+  not be applied to the scanned cube. <code>FacingTracker</code> reads the face on top (and the strip of the side below it)
+  about 12 times a second, 1.5 ms each, and gives log-probabilities for the 24 ways of holding the cube and for the 9 stickers
+  on top.</li>
+  <li><b>Healing</b> (<code>moves/heal.py</code>). The most likely moves that take the scanned cube to solved: a beam search
+  forward from the scan and backward from solved, scored by the reading model's per-frame probabilities, the colour sightings,
+  CFOP stages and which moves follow which. About 8 s, in its own process after SPACE.</li>
+  <li><b>Reading</b> (<code>models/seq_v4.pt</code>, same turn model). Trained also on clips played backwards (a reversed clip
+  shows the inverse moves), slow drills at double speed and streams spliced from different clips with still stretches in
+  between. A light prior penalises undoing a move at once. At the end of a solve the whole trace is read again
+  (<code>reader.read_trace</code>).</li>
+  <li><b>History and replay</b> (<code>analytics/history.py</code>, <code>ui/replay.py</code>, <code>ui/cube3d.py</code>). Each
+  solve is saved when it ends, with its trace (per-frame probabilities, features and sightings; about 200 KB, no images).
+  h in the app shows past solves.</li>
+</ul>
+
+<figure><img src="img/replay.jpg" alt="The replay screen: list of solves, animated cube, moves as read and healed, timeline">
+<figcaption>Replay of a test drill run through the app's own path (real models, real colour sightings, background healing).
+Grey: moves as read; green: moves healing added (here the x and x' the reader missed). 1.8 ms a frame at 1080p.</figcaption></figure>
+
+<h2>Results</h2>
+<p>Seven multi-move test drills, which no model trained or was tuned on, run frame by frame through the detector, the
+reader and <code>FacingTracker</code>, then healed towards the drill's true end state. Drills are not CFOP solves, so these use
+the algorithm prior, not the CFOP one the app uses. The app keeps healed moves when they solve the cube and either healing is
+at least 70% sure or at least 20 colour sightings back them (below).</p>
+<div class="tablewrap"><table>
+<tr><th>Errors per drill (moves)</th><th>seq_v3 as read</th><th>seq_v3 healed</th><th>seq_v4 as read</th><th>seq_v4 healed</th></tr>
+<tr><td>fat_antisune (42)</td><td>16</td><td>2</td><td>12</td><td>0</td></tr>
+<tr><td>oll_h, with M' and Rw' (27)</td><td>7</td><td>2</td><td>4</td><td>0</td></tr>
+<tr><td>sledge_01 (24)</td><td>5</td><td>0</td><td>7</td><td>0</td></tr>
+<tr><td>x_sexy, x' R U R' U' x (36)</td><td>6</td><td>4</td><td>11</td><td>2</td></tr>
+<tr><td>sexy_02, 11.7 TPS (24)</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>s_comm_01 (12)</td><td>5</td><td class="low">6</td><td>4</td><td class="low">6</td></tr>
+<tr><td>tperm (84)</td><td>23</td><td>23 (no match)</td><td>15</td><td>15 (no match)</td></tr>
+<tr class="total"><td>Moves right (249)</td><td>75.1%</td><td>85.1%</td><td>78.7%</td><td>90.8%</td></tr>
+</table></div>
+<p>The new reading model gets fewer rotations right on its own (1 of 18 on the 13 test clips, seq_v3 6): its still-cube
+training stretches include whole-cube turns labelled as nothing. Healing puts them back from the colours, so together it is
+the better pair. "As read" here is the trace read again at the end; the live reading is 77.9% (seq_v4).</p>
+
+<h3>Colour sightings are what make healing work</h3>
+<p>The same 17 drills (7 test, 10 training with probabilities from networks that never saw them), healed with and without the
+sightings (healing agent's measurement, seq_v3, algorithm prior):</p>
+<div class="tablewrap"><table>
+<tr><th></th><th>Moves right, as read</th><th>healed, no sightings</th><th>healed, sightings</th><th>exactly right</th></tr>
+<tr><td>Test (7)</td><td>76.3%</td><td>77.1%</td><td>85.5%</td><td>1 &rarr; 4</td></tr>
+<tr><td>Training (10)</td><td>66.8%</td><td>69.0%</td><td>87.6%</td><td>0 &rarr; 8</td></tr>
+</table></div>
+<p>The reason is information. The reader costs 1.7 to 2.2 bits per move; the start and the end of a solve give about 65 bits
+(4.3&times;10<sup>19</sup> states). So the end alone can fix a handful of mistakes, not the twenty in a 60-move solve. Every
+sighting of the top face during a pause rules out nearly all wrong states at that moment. In simulated CFOP solves with the
+reader's measured mistakes, sightings take exactly-right solves at 30% errors from 24% to 100%.</p>
+
+<h3>Which healed moves to show</h3>
+<p>Healing's confidence is cautious: of 18 heals it gave 70% or more, 17 were right, but many right ones score lower because
+rewriting more than 15% of a solve lowers it. On the 17 drills, healed moves that solve the cube and rest on at least 20
+sightings were 86% right, against 75% when only the 70%-sure ones are used; 13 clips got better, one worse (s_comm_01, 5 to 6
+errors). That threshold was chosen on these clips, so expect a little less on new solves. Replay always shows both, with the
+confidence.</p>
+
+<h3>How the cube is held</h3>
+<div class="tablewrap"><table>
+<tr><th>Frames at least 0.12 s from a move</th><th>Tuning clips (23)</th><th>Test clips (11)</th></tr>
+<tr><td>Colour on top right</td><td>99.4%</td><td>95.5%</td></tr>
+<tr><td>Whole hold right (top and front)</td><td>82%</td><td>79%</td></tr>
+<tr><td>9 stickers on top right</td><td>97.8%</td><td>95.2%</td></tr>
+<tr><td>Hold at the first move</td><td>23 of 23</td><td>10 of 11</td></tr>
+</table></div>
+<p>The front needs the side under the fingers, so it is often unknown; the probabilities then spread over the four holds with
+that top, which healing handles. Certainty is honest: sightings at 0.9 to 0.98 are 97 to 99% right. Telling the cube tilted
+towards the camera for a B turn works only when B is clearly the face seen best (Bp_00, not B_00), and flips by mistake in
+H-perm, so it is shown but not used. Hands only confirm that the solver sits at the top of the image.</p>
+
+<h2>Wrong labels, found by the colours</h2>
+<p>Voting the top face's colours through the known moves showed drills that were labelled wrong: B_00, Lp_00, R2_00 and Mp_00
+hold 7 repeats, not 6; x_sexy_00 was done as <code>x' R U R' U' x</code>; 28 drills started scrambled, not solved. The
+recordings were fine; the labels were mine. Fixed in <code>REPS</code> and <code>ALG</code> in
+<code>scripts/cache_turn_features.py</code>. The x_sexy fix alone moves seq_v3 from 71.8% to 72.9% on the 13 test clips.</p>
+
+<h2>Limitations</h2>
+<ul>
+  <li>No real solve has been healed yet. The six solves of 17 December were saved before traces and colours were kept,
+  with about 30% of their moves wrong: none could be matched to a solved cube. Everything above is drills.</li>
+  <li>One person, one cube, one desk, one day of drills. 7 test clips are few; single clips swing by several moves.</li>
+  <li>The CFOP prior the app uses on real solves was measured only on simulated solves.</li>
+  <li>Long drills with many mistakes (tperm, 84 moves) are never matched: healing then says so and keeps the moves as read.</li>
+  <li>The live camera path with facing, re-reading and healing has been run on recorded clips only.</li>
+</ul>
+
+<h2>Next steps</h2>
+<ol>
+  <li>A few real solves with the new app: each now carries its trace and sightings, so healing can be checked on whole solves
+  and replay shows where reading fails.</li>
+  <li>Healed solves that healing is sure of become training data with move times, without recording drills.</li>
+  <li>Rotations from the colours in the live display too (<code>facing.reconcile</code>), not only after healing.</li>
+</ol>
+
+<h2>How to reproduce</h2>
+<pre><code>python scripts/cache_turn_features.py --model models/turn_v6.pt --out data/annotated/seq_v3 --reverse 16 --fast 8 \
+    --labelled slow_turns_03 --still near_01 hands_00 hands_02 hands_03 far_00 far_01 \
+    --free fast_turns_00 slow_turns_01 slow_turns_02 near_02 hands_01
+python scripts/train_sequence_model.py data/annotated/seq_v3 --name seq_v4 --epochs 14 --splice 0.5 --still-share 0.25 --vote 3
+python scripts/evaluate_drills.py --turn-model models/turn_v6.mlpackage --sequence-model models/seq_v4.pt
+python scripts/evaluate_facing.py                  # how the cube is held, per clip
+python scripts/heal_solve.py --simulate 40 --errors 0.1 0.2 0.3 --sightings   # simulated CFOP solves
+python scripts/heal_solve.py runs/solves --write   # heal saved solves
+python scripts/replay_solves.py                    # past solves, in a window</code></pre>
+<footer>Raw results (not in git): <code>runs/seq_v4/*.json</code>, <code>runs/seq_v4_train.log</code>.</footer>
+</main>
+</body>
+</html>
