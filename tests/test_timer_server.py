@@ -1,0 +1,228 @@
+"""The timer's web server over real HTTP on 127.0.0.1, with the app's models stood in."""
+
+import json
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+
+from mlcube.web.server import TimerServer, _steady, parse_range
+
+from .test_timer_app import SCRAMBLES, _at, _run, _state, make  # noqa: F401 (fixture)
+
+
+@pytest.fixture
+def served(make, tmp_path):  # noqa: F811
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<!doctype html><title>t</title>")
+    (web / "app.js").write_text("console.log(1)")
+    app = make()
+    app.cube.state = _state(SCRAMBLES[0])
+    server = TimerServer(app, web, port=0).start()
+    yield app, server.url.rstrip("/")
+    server.stop()
+
+
+def _call(url, method="GET", body=None, headers=None):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data, method=method, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            raw = r.read()
+            kind = r.headers.get("Content-Type", "")
+            return r.status, (json.loads(raw) if "json" in kind else raw), r.headers
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read() or b"null"), err.headers
+
+
+def test_page_and_static_files(served):
+    app, base = served
+    status, body, headers = _call(base + "/")
+    assert status == 200 and b"<title>t</title>" in body and "text/html" in headers["Content-Type"]
+    status, body, headers = _call(base + "/static/app.js")
+    assert status == 200 and body == b"console.log(1)" and "javascript" in headers["Content-Type"]
+    assert _call(base + "/static/../index.html")[0] == 404
+    assert _call(base + "/static/nothing.js")[0] == 404
+    assert _call(base + "/nowhere")[0] == 404
+
+
+def test_server_listens_on_localhost_only(served):
+    app, base = served
+    assert base.startswith("http://127.0.0.1:")
+
+
+def test_state_settings_input_and_scramble(served):
+    app, base = served
+    status, snap, _ = _call(base + "/api/state")
+    assert status == 200 and snap["phase"] == "idle" and snap["scramble"]["text"] == SCRAMBLES[0]
+    status, out, _ = _call(base + "/api/settings", "POST", {"hold_time": 0.5})
+    assert status == 200 and out["hold_time"] == 0.5
+    assert _call(base + "/api/settings")[1]["hold_time"] == 0.5
+    assert _call(base + "/api/settings", "POST", {"hold_time": "x"})[0] == 400
+    assert _call(base + "/api/settings", "POST", None, {"Content-Length": "0"})[0] == 200
+    status, out, _ = _call(base + "/api/scramble", "POST", {"action": "next"})
+    assert status == 200 and out["text"] == SCRAMBLES[1] and out["can_prev"]
+    assert _call(base + "/api/scramble", "POST", {"action": "up"})[0] == 400
+    status, out, _ = _call(base + "/api/input", "POST", {"action": "press"})
+    assert status == 200 and out["phase"] == "holding" and out["events"] == ["attempt", "hold"]
+    assert _call(base + "/api/input", "POST", {"action": "escape"})[1]["phase"] == "idle"
+    assert _call(base + "/api/input", "POST", {})[0] == 400
+    req = urllib.request.Request(base + "/api/input", b"{oops", method="POST")
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(req, timeout=5)
+    assert err.value.code == 400
+
+
+def test_cube_model(served):
+    app, base = served
+    status, cube, _ = _call(base + "/api/cube")
+    assert status == 200 and cube["faces"] == "URFDLB" and len(cube["moves"]["R"]["perm"]) == 54
+
+
+def _solve_through_http(app, base):
+    _run(app, 0.5)
+    app.input("press", 0.5)
+    _run(app, 1.0)
+    app.input("release", 1.0)
+    _run(app, 3.0)
+    app.input("press", 3.0)
+    _run(app, 3.2)
+    app.settle()
+    return app.snapshot()["last_solve"]
+
+
+def test_solves_sessions_penalties_and_videos(served):
+    app, base = served
+    sid = _solve_through_http(app, base)
+    status, out, _ = _call(base + "/api/solves")
+    assert status == 200 and [s["id"] for s in out["solves"]] == [sid]
+    assert out["stats"]["count"] == 1
+    status, detail, _ = _call(base + f"/api/solves/{sid}")
+    assert status == 200 and detail["time"] == pytest.approx(2.0)
+    assert detail["video"] == f"/video/{sid}.mp4"
+    assert _call(base + "/api/solves/solve_20000101_000000")[0] == 404
+    status, detail, _ = _call(base + f"/api/solves/{sid}", "POST", {"penalty": "+2"})
+    assert status == 200 and detail["penalty"] == "+2"
+    assert _call(base + f"/api/solves/{sid}", "POST", {"penalty": "+5"})[0] == 400
+    assert not detail["can_heal"]  # this app heals nothing
+    assert _call(base + f"/api/solves/{sid}/heal", "POST", {"action": "start"})[0] == 400
+
+    # the video, whole and in ranges (the stand-in recorder writes b"video")
+    status, body, headers = _call(base + f"/video/{sid}.mp4")
+    assert status == 200 and body == b"video" and headers["Accept-Ranges"] == "bytes"
+    status, body, headers = _call(base + f"/video/{sid}.mp4", headers={"Range": "bytes=1-3"})
+    assert status == 206 and body == b"ide" and headers["Content-Range"] == "bytes 1-3/5"
+    status, body, headers = _call(base + f"/video/{sid}.mp4", headers={"Range": "bytes=-2"})
+    assert status == 206 and body == b"eo"
+    status, _, headers = _call(base + f"/video/{sid}.mp4", headers={"Range": "bytes=9-"})
+    assert status == 416 and headers["Content-Range"] == "bytes */5"
+    assert _call(base + "/video/settings.json")[0] == 404
+
+    # sessions
+    status, out, _ = _call(base + "/api/sessions", "POST", {"name": "OH"})
+    assert status == 200 and out["current"] == out["id"]
+    new = out["id"]
+    assert _call(base + "/api/solves")[1]["solves"] == []
+    old = [s for s in out["sessions"] if s["id"] != new][0]["id"]
+    assert [s["id"] for s in _call(base + f"/api/solves?session={old}")[1]["solves"]] == [sid]
+    status, out, _ = _call(base + f"/api/sessions/{new}", "POST", {"name": "One hand"})
+    assert status == 200 and "One hand" in {s["name"] for s in out["sessions"]}
+    status, out, _ = _call(base + f"/api/sessions/{old}", "POST", {"current": True})
+    assert out["current"] == old
+    assert _call(base + "/api/sessions/s99", "POST", {"current": True})[0] == 404
+    status, out, _ = _call(base + f"/api/sessions/{new}", "DELETE")
+    assert status == 200 and new not in {s["id"] for s in out["sessions"]}
+
+    status, out, _ = _call(base + f"/api/solves/{sid}", "DELETE")
+    assert status == 200 and not list(app.folder.glob(f"{sid}.*"))
+    assert _call(base + f"/video/{sid}.mp4")[0] == 404
+
+
+def test_healing_is_started_and_stopped_from_the_solve(make, tmp_path):  # noqa: F811
+    web = tmp_path / "web"
+    web.mkdir()
+    app = make(queue=True)
+    app.cube.state = _state(SCRAMBLES[0])
+    app.queue.paused = lambda: True  # it stays queued
+    server = TimerServer(app, web, port=0).start()
+    try:
+        base = server.url.rstrip("/")
+        sid = _solve_through_http(app, base)
+        assert _call(base + "/api/state")[1]["healing"] == []
+        status, detail, _ = _call(base + f"/api/solves/{sid}/heal", "POST", {})
+        assert status == 200 and detail["status"] == "queued" and detail["healing"]
+        assert _call(base + "/api/state")[1]["queue"]["queued"][0]["id"] == sid
+        status, detail, _ = _call(base + f"/api/solves/{sid}/heal", "POST", {"action": "stop"})
+        assert status == 200 and detail["status"] is None and not detail["healing"]
+        assert _call(base + f"/api/solves/{sid}/heal", "POST", {"action": "now"})[0] == 400
+        assert _call(base + "/api/solves/solve_20000101_000000/heal", "POST", {})[0] == 404
+    finally:
+        server.stop()
+
+
+def test_server_sent_events(served):
+    app, base = served
+    with urllib.request.urlopen(base + "/api/events", timeout=5) as r:
+        assert r.headers["Content-Type"] == "text/event-stream"
+        assert r.readline() == b"event: state\n"
+        data = json.loads(r.readline().removeprefix(b"data: "))
+        assert data["phase"] == "idle"
+        r.readline()
+        threading.Thread(target=_solve_through_http, args=(app, base)).start()
+        names = set()
+        for _ in range(400):
+            line = r.readline()
+            if line.startswith(b"event: "):
+                names.add(line.strip().removeprefix(b"event: ").decode())
+            if "solves" in names:
+                break
+        assert names == {"state", "solves"}
+
+
+def test_only_real_changes_of_the_healing_progress_make_an_event():
+    def snap(fraction, elapsed, left):
+        progress = {
+            "stage": "healing",
+            "step": "healing",
+            "stages": ["healing"],
+            "fraction": fraction,
+            "overall": elapsed / (elapsed + left),
+            "text": "pass 1 of 3 · stretch 4 of 40",
+            "elapsed": elapsed,
+            "left": left,
+        }
+        queued = [{"id": "b", "position": 1, "wait": left}]
+        return {"timer": {}, "live": {}, "queue": {
+            "length": 2, "current": "a", "stage": "healing", "paused": False,
+            "progress": progress, "queued": queued}}  # fmt: skip
+
+    assert _steady(snap(0.4, 10.0, 50)) == _steady(snap(0.4, 12.5, 47))  # time passing alone
+    assert _steady(snap(0.4, 10.0, 50)) != _steady(snap(0.45, 10.0, 50))  # the worker got on
+    assert _steady({"timer": {}, "live": {}, "queue": None})["queue"] is None
+
+
+def test_camera_stream(served):
+    app, base = served
+    _run(app, 0.1)
+    with urllib.request.urlopen(base + "/camera.mjpg", timeout=5) as r:
+        assert r.headers["Content-Type"].startswith("multipart/x-mixed-replace")
+        assert r.readline() == b"--frame\r\n"
+        assert r.readline() == b"Content-Type: image/jpeg\r\n"
+        n = int(r.readline().split(b":")[1])
+        r.readline()
+        jpeg = r.read(n)
+        assert jpeg[:2] == b"\xff\xd8" and jpeg[-2:] == b"\xff\xd9"
+
+
+def test_parse_range():
+    assert parse_range("bytes=0-99", 1000) == (0, 99)
+    assert parse_range("bytes=500-", 1000) == (500, 999)
+    assert parse_range("bytes=-100", 1000) == (900, 999)
+    assert parse_range("bytes=900-2000", 1000) == (900, 999)
+    assert parse_range("bytes=0-1, 5-6", 1000) == (0, 1)
+    assert parse_range("bytes=1000-", 1000) is None
+    assert parse_range("bytes=5-1", 1000) is None
+    with pytest.raises(ValueError):
+        parse_range("items=0-1", 1000)
