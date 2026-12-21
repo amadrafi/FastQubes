@@ -162,6 +162,33 @@ def test_healing_is_started_and_stopped_from_the_solve(make, tmp_path):  # noqa:
         server.stop()
 
 
+def test_spoken_alert_clips(make, tmp_path):  # noqa: F811
+    from mlcube.web.voice import Voice
+
+    from .test_voice import FakeSwift
+
+    web = tmp_path / "web"
+    web.mkdir()
+    voice = Voice(tmp_path / "voice", synth=FakeSwift()).start()
+    voice.wait(10)
+    server = TimerServer(make(), web, port=0, voice=voice).start()
+    bare = TimerServer(make(), web, port=0).start()
+    try:
+        base = server.url.rstrip("/")
+        status, info, _ = _call(base + "/api/voice")
+        assert status == 200 and info["ready"] and info["clips"]["8"] == "/api/voice/8.wav"
+        status, body, headers = _call(base + "/api/voice/8.wav")
+        assert status == 200 and body[:4] == b"RIFF" and "wav" in headers["Content-Type"]
+        assert _call(base + "/api/voice/15.wav")[0] == 404
+        assert _call(base + "/api/voice/..%2Fmanifest.wav")[0] == 404
+        base = bare.url.rstrip("/")
+        assert _call(base + "/api/voice")[:2] == (200, {"ready": False})
+        assert _call(base + "/api/voice/8.wav")[0] == 404
+    finally:
+        server.stop()
+        bare.stop()
+
+
 def test_server_sent_events(served):
     app, base = served
     with urllib.request.urlopen(base + "/api/events", timeout=5) as r:

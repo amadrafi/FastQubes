@@ -1,6 +1,7 @@
 """The timer app's local web server: the page, the JSON API, server-sent events, the camera as
-MJPEG and the solves' videos with HTTP ranges. Standard library only (``http.server``); it
-listens on 127.0.0.1 alone. Routes and shapes are ``docs/design/timer-app.md``'s.
+MJPEG, the solves' videos with HTTP ranges and the spoken alerts' clips. Standard library only
+(``http.server``); it listens on 127.0.0.1 alone. Routes and shapes are
+``docs/design/timer-app.md``'s.
 
     server = TimerServer(app, Path("web"), port=8765)
     server.start()                 # serves on threads of its own
@@ -142,6 +143,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(app.solve_detail(m[1]))
         elif path == "/api/cube":
             self._json(self.server.cube)
+        elif path == "/api/voice":
+            voice = self.server.voice
+            self._json(voice.info() if voice else {"ready": False})
+        elif m := re.fullmatch(r"/api/voice/(\w+)\.wav", path):
+            if self.server.voice is None:
+                raise KeyError(path)
+            self._file(self.server.voice.path(m[1]), head)
         elif m := re.fullmatch(r"/video/([\w.-]+)", path):
             self._video(app.video_path(m[1]), head)
         else:
@@ -328,15 +336,17 @@ def _plain(value):
 
 
 class TimerServer:
-    """``app`` (a ``TimerApp``) served from 127.0.0.1:``port``, the page from ``web``. A thread
-    calls ``app.poll()`` a few times a second."""
+    """``app`` (a ``TimerApp``) served from 127.0.0.1:``port``, the page from ``web``, the
+    spoken alerts from ``voice`` (``mlcube.web.voice.Voice``; ``None``: the page speaks them
+    itself). A thread calls ``app.poll()`` a few times a second."""
 
-    def __init__(self, app, web: str | Path, port: int = 8765, host: str = "127.0.0.1"):
+    def __init__(self, app, web: str | Path, port: int = 8765, host: str = "127.0.0.1", voice=None):
         self.httpd = ThreadingHTTPServer((host, port), Handler)
         self.httpd.daemon_threads = True
         self.httpd.app, self.httpd.web = app, Path(web)
         self.httpd.stopping = threading.Event()
         self.httpd.cube = cube_model()
+        self.httpd.voice = voice
         self.app = app
         self._threads = [
             threading.Thread(target=self.httpd.serve_forever, daemon=True, name="http"),

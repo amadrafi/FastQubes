@@ -54,7 +54,12 @@ Phases: `idle`, `inspecting`, `holding`, `ready`, `running`, `stopped`.
   `idle`/`stopped` it starts the start-state check (or scan) again.
 - After a stop the phase stays `stopped` (the time stays on screen) until the next press; a scan
   asked for then shows through `check`, not the phase (`scanning` comes only from `idle`).
-- Alerts at 8 and 12 s of inspection are spoken by the page (`speechSynthesis`), once each.
+- Alerts at 8 and 12 s of inspection are spoken once each: clips made at start with the best English
+  voice installed on the Mac (`web/voice.py`: `say.swift`, AVSpeechSynthesizer, which reaches the
+  enhanced and Siri voices; cached in `~/Library/Caches/mlcube/voice`; `--voice` names another),
+  played with Web Audio once a key or the mouse was pressed on the page. Without them the page
+  falls back to `speechSynthesis`, whose Mac voices are old: Firefox's super-compact Samantha
+  crackles.
 
 ## Start state
 
@@ -128,6 +133,8 @@ All JSON. Solve ids are the record file's stem (`solve_20261219_160501`).
 | `POST /api/solves/<id>/heal` | `{"action": "start"}` (default; the solve page's Heal, Retry, Heal again) or `{"action": "stop"}` (Stop, Cancel) -> detail; 400 when it cannot be healed or healing is off |
 | `DELETE /api/solves/<id>` | delete record, trace, video and its place in the healing queue (a healing under way is ended) |
 | `GET /api/cube` | the cube model for the page's 3D cube (below) |
+| `GET /api/voice` | `{"ready": true, "voice": name, "clips": {"8": url, "12": url}}`, or `{"ready": false}` (with `making` or `error`): the spoken alerts |
+| `GET /api/voice/<key>.wav` | an alert's clip (16-bit WAV) |
 | `GET /video/<file>` | the video, with HTTP Range support (seeking needs it) |
 
 State snapshot:

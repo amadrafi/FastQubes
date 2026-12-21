@@ -48,11 +48,64 @@ function syncClocks(snap) {
   }
 }
 
+// ---- spoken alerts --------------------------------------------------------------------------
+// Clips the server made with the Mac's best voice (mlcube/web/voice.py), decoded once and played
+// with Web Audio. Without them the browser speaks, with the voice it picks: on macOS that is an
+// old one (Firefox's Samantha crackles).
+
+const voice = { ctx: null, clips: null, loading: false, tried: -Infinity };
+
+function wakeAudio() {
+  // Browsers let a page make sound only once a key or the mouse was pressed on it.
+  try {
+    voice.ctx ||= new AudioContext();
+    if (voice.ctx.state === 'suspended') voice.ctx.resume();
+  } catch {
+    return; // no Web Audio: the browser speaks
+  }
+  loadVoice();
+}
+
+async function loadVoice() {
+  const now = performance.now();
+  if (!voice.ctx || voice.clips || voice.loading || now - voice.tried < 5000) return;
+  voice.loading = true;
+  voice.tried = now;
+  try {
+    const info = await api('GET', '/api/voice');
+    if (!info.ready) return; // being made, or cannot be: asked again on a later press
+    const clips = {};
+    for (const [key, url] of Object.entries(info.clips)) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`${url}: ${res.status}`);
+      clips[key] = await voice.ctx.decodeAudioData(await res.arrayBuffer());
+    }
+    voice.clips = clips;
+  } catch {
+    /* the browser speaks instead */
+  } finally {
+    voice.loading = false;
+  }
+}
+
+function alertAt(key, text) {
+  const clip = voice.clips?.[key];
+  if (clip && voice.ctx.state === 'running') {
+    const src = voice.ctx.createBufferSource();
+    src.buffer = clip;
+    src.connect(voice.ctx.destination);
+    src.start();
+    return;
+  }
+  speak(text);
+  loadVoice();
+}
+
 function speak(text) {
   try {
     const u = new SpeechSynthesisUtterance(text);
     u.rate = 1.05;
-    speechSynthesis.cancel();
+    if (speechSynthesis.speaking) speechSynthesis.cancel();
     speechSynthesis.speak(u);
   } catch {
     /* no speech on this browser */
@@ -398,11 +451,11 @@ function tick() {
   if (insp !== null) {
     if (!clock.spoke8 && insp >= 8) {
       clock.spoke8 = true;
-      speak('Eight seconds');
+      alertAt('8', 'Eight seconds');
     }
     if (!clock.spoke12 && insp >= 12) {
       clock.spoke12 = true;
-      speak('Twelve seconds');
+      alertAt('12', 'Twelve seconds');
     }
   }
   const inspText = (s) => (s < 15 ? String(Math.ceil(15 - s)) : s < 17 ? '+2' : 'DNF');
@@ -843,6 +896,7 @@ function route() {
 let stopKey = null; // the key that stopped the timer, released later
 
 function onKeyDown(e) {
+  wakeAudio();
   if (isTyping(e.target)) return;
   if (modalOpen()) {
     // dialogs handle their own keys; this catches Escape when focus has left the dialog
@@ -937,6 +991,7 @@ function onKeyUp(e) {
 let pointerId = null;
 
 function onPointerDown(e) {
+  wakeAudio();
   if (S.route.view !== 'timer' || modalOpen() || e.button !== 0) return;
   const inArea = e.target.closest('#timer-area');
   if (!(inArea || inFocus())) return;

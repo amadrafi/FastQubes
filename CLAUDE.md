@@ -123,6 +123,8 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   (`analytics/scramble.py`, kociemba random-state), the start check (`web/check.py`, top face vs scramble) or scan,
   `TurnTracking` + `FacingTracker` during the solve, `web/recorder.py` (1080p H.264 per attempt), saving, healing,
   sessions and averages (`analytics/history.py` `Sessions`, `analytics/stats.py`), CFOP stages (`analytics/cfop.py`).
+  The 8 / 12 s inspection alerts are WAV clips `web/voice.py` makes once with the Mac's best voice (`say.swift`,
+  AVSpeechSynthesizer; browsers' own speech uses old voices that crackle), played with Web Audio.
   Healing runs only when asked on the solve page (Heal, Retry, Heal again, Stop: `POST /api/solves/<id>/heal`) through
   `ui/healer.py` `HealQueue` (first asked first, one worker process; removing a solve kills its worker). A heal
   that does not solve from the video tries the live reading; a Retry also tries `healer.RETRIES`.

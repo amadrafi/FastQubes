@@ -11,6 +11,10 @@ Solves go to --solves (default runs/solves): solve_<stamp>.json (record), .npz (
 models saw), .mp4 (the attempt's video, 1080p H.264), .video.npz (read again from the video),
 with sessions.json, settings.json and queue.json (solves waiting to be healed).
 
+The 8 and 12 s inspection alerts are clips made once with the best voice installed on the Mac
+(``mlcube.web.voice``, cached in ~/Library/Caches/mlcube/voice); --voice names another, such as
+"Voice 4". Where they cannot be made the page speaks with the browser's own voice.
+
 A solve is healed when its page's Heal (or Retry, or Heal again) is pressed: it joins the healing
 queue (``ui.healer.HealQueue``), one solve at a time in a process of its own, stopped while an
 attempt is under way and ended when the solve is deleted or its healing stopped: read again from
@@ -43,6 +47,7 @@ from mlcube.web.clip import LoopedClip
 from mlcube.web.controller import TimerApp
 from mlcube.web.recorder import Recorder
 from mlcube.web.server import TimerServer
+from mlcube.web.voice import Voice
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_MODEL = REPO / "models" / "cube_det_v3.mlpackage"
@@ -143,6 +148,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true", help="do not open the page")
     parser.add_argument("--no-record", action="store_true", help="no videos of the solves")
+    parser.add_argument("--voice", help="voice for the 8 and 12 s alerts (default: best installed)")
     parser.add_argument("--seconds", type=float, help="stop after this long (tests)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -175,7 +181,7 @@ def main() -> None:
     )
     live = LiveRunner(app, source, fps)
     app.source = lambda: {"dropped": live.dropped}
-    server = TimerServer(app, WEB, args.port).start()
+    server = TimerServer(app, WEB, args.port, voice=Voice(want=args.voice).start()).start()
     live.start()
     print(f"Cube timer at {server.url} ({name}, {fps:.0f} fps); solves in {args.solves}")
     if not args.no_browser:
