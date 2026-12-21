@@ -16,7 +16,10 @@ from mlcube.moves.turn_model import (
     decode_angle,
     decode_outputs,
     encode_angle,
+    history,
+    playback,
     square_around,
+    to_input,
     turning_target,
 )
 from mlcube.moves.turns import to_camera_aligned
@@ -168,3 +171,60 @@ def test_turn_model_predicts_with_a_tiny_random_net():
     assert -math.pi / 4 <= est.angle < math.pi / 4
     assert math.isclose(est.axis_layer_probs.sum(), 1.0, rel_tol=1e-6)
     assert math.isclose(est.confidence, est.axis_layer_probs.max())
+
+
+# --------------------------------------------------------------- several frames as input
+OFFSETS = (0.0, 1 / 30, 2 / 30)
+
+
+def test_history_picks_frames_by_time():
+    at_60 = [i / 60 for i in range(6)]
+    assert history(at_60, at_60[-1], OFFSETS) == [5, 3, 1]
+    at_40 = [i / 40 for i in range(6)]  # 33 ms back is nearest to one frame, 67 ms to three
+    assert history(at_40, at_40[-1], OFFSETS) == [5, 4, 2]
+    assert history([1.0], 1.0, OFFSETS) == [0, 0, 0]  # nothing earlier: a still cube
+    assert history([0.0, 1.0], 1.0, OFFSETS) == [1, 1, 1]  # the older frame is too far back
+
+
+def test_to_input_swaps_channels_within_each_frame():
+    stack = np.arange(6, dtype=np.uint8).reshape(1, 1, 6)  # two frames, BGR BGR
+    assert np.allclose(to_input(stack)[0, :, 0, 0] * 255, [2, 1, 0, 5, 4, 3])
+
+
+def test_multi_frame_model_stacks_earlier_frames_with_the_current_box():
+    pytest.importorskip("torch")
+    from mlcube.moves.turn_model import TurnModel, build_net
+
+    net = build_net("tiny", size=64, frames=3)
+    model = TurnModel(net, size=64, device="cpu", offsets=OFFSETS)
+    det = CubeDetection((300, 100, 380, 190), np.zeros((4, 2), np.int32), 0.9)
+    frames = [np.full((360, 640, 3), v, np.uint8) for v in range(10, 18)]
+    for i, f in enumerate(frames):
+        model.predict(f, det, i / 60)
+    crop = model.crop(frames[-1], det)
+    assert crop.shape == (64, 64, 9)
+    assert [int(crop[0, 0, 3 * j]) for j in range(3)] == [17, 15, 13]
+    assert len(model._recent) <= 6  # only as many full frames as the offsets need
+    model.predict(frames[0], det, 0.0)  # the clock went back: a new clip
+    assert [int(model.crop(frames[0], det)[0, 0, 3 * j]) for j in range(3)] == [10, 10, 10]
+
+
+def test_extra_frames_start_without_effect_on_the_backbone():
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("ultralytics")
+    from mlcube.moves.turn_model import build_net
+
+    conv = build_net("yolo11n_p4", size=64, frames=3).backbone[0].conv
+    assert conv.weight.shape[1] == 9
+    assert torch.count_nonzero(conv.weight[:, 3:]) == 0 and conv.weight[:, :3].abs().sum() > 0
+
+
+def test_playback_backwards_and_faster():
+    times = [0.0, 0.02, 0.03, 0.05, 0.07, 0.08]
+    order, stamps = playback(times, 1, True)
+    assert order == [5, 4, 3, 2, 1, 0]
+    assert np.allclose(stamps, [0, 0.01, 0.03, 0.05, 0.06, 0.08])  # same gaps, reversed
+    order, stamps = playback([i / 60 for i in range(9)], 2, False)
+    assert order == [0, 2, 4, 6, 8] and np.allclose(stamps, [i / 60 for i in range(5)])
+    order, stamps = playback([i / 60 for i in range(9)], 2, True)
+    assert order == [8, 6, 4, 2, 0] and np.allclose(stamps, [i / 60 for i in range(5)])

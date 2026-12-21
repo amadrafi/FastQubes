@@ -151,8 +151,8 @@ def main() -> None:
                 det = detector.detect(frame.image)
                 row = {"t": round(frame.timestamp, 4), "found": det is not None}
                 if det is not None:
-                    crop = model.crop(frame.image, det)
                     est = model.predict(frame.image, det, frame.timestamp)
+                    crop = model.crop(frame.image, det)[..., :3]  # the current frame
                     row.update(box=[int(v) for v in det.box], turning=round(est.turning, 4),
                                axis=est.axis, layer=est.layer, angle=round(est.angle, 4),
                                confidence=round(est.confidence, 4))  # fmt: skip

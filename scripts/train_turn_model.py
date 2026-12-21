@@ -6,7 +6,14 @@
         --init models/cube_det_v3.pt --epochs 40
     python scripts/train_turn_model.py data/annotated/turn_v1 --name turn_v1_p4 \
         --arch yolo11n_p4 --init models/cube_det_v3.pt --epochs 35
+    python scripts/train_turn_model.py data/annotated/turn_v2 --name turn_v2 \
+        --arch yolo11n_p4 --init models/cube_det_v3.pt --epochs 20
     python scripts/train_turn_model.py data/annotated/turn_v1 --eval models/turn_v1.mlpackage
+
+A dataset with several frames per sample (its ``offsets``) trains a multi-frame model. Single
+renders in it stand in for a layer that is not moving: their earlier frames are the same image,
+shifted a little as if the whole cube drifted. All frames of a sample get the same flips and
+lighting, but their own noise.
 
 Targets (see ``mlcube.moves.turn_model``):
 
@@ -49,6 +56,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
 
+from mlcube.moves.tokens import N_TOKENS, d4_tokens
 from mlcube.moves.turn_model import (
     INPUT,
     MARGIN,
@@ -75,8 +83,9 @@ def jitter_square(box, rng, margin=MARGIN, scale=0.15, shift=0.08):
     return cx + rng.uniform(-shift, shift) * side, cy + rng.uniform(-shift, shift) * side, side
 
 
-def photometric(img: np.ndarray, rng) -> np.ndarray:
-    """Camera and lighting variation; colours are not the signal, layer edges are."""
+def photometric(img: np.ndarray, rng, noise_rng) -> np.ndarray:
+    """Camera and lighting variation; colours are not the signal, layer edges are. Only the
+    sensor noise comes from ``noise_rng``, so frames of one sample can share all the rest."""
     size = img.shape[0]
     x = img.astype(np.float32)
     if rng.random() < 0.8:
@@ -112,7 +121,7 @@ def photometric(img: np.ndarray, rng) -> np.ndarray:
         small = max(16, int(size * rng.uniform(0.35, 0.8)))
         x = cv2.resize(cv2.resize(x, (small, small), interpolation=cv2.INTER_AREA), (size, size))
     if rng.random() < 0.5:
-        x = np.clip(x + rng.normal(0, rng.uniform(2, 10), x.shape), 0, 255).astype(np.uint8)
+        x = np.clip(x + noise_rng.normal(0, rng.uniform(2, 10), x.shape), 0, 255).astype(np.uint8)
     if rng.random() < 0.5:
         ok, enc = cv2.imencode(".jpg", x, [cv2.IMWRITE_JPEG_QUALITY, int(rng.integers(30, 91))])
         x = cv2.imdecode(enc, cv2.IMREAD_COLOR)
@@ -131,8 +140,11 @@ def targets(turn: bool, axis: int, layer: int, angle: float) -> np.ndarray:
 
 
 class TurnCrops(Dataset):
-    def __init__(self, root: Path, rows: list[dict], size: int, train: bool, jitter_seed=None):
+    def __init__(
+        self, root: Path, rows: list[dict], size: int, train: bool, frames=1, jitter_seed=None
+    ):
         self.root, self.rows, self.size, self.train = root, rows, size, train
+        self.frames = frames  # crops per sample the network takes
         self.jitter_seed = jitter_seed  # fixed box jitter for the held-out "jitter" check
         self.rng = np.random.default_rng()
 
@@ -141,24 +153,37 @@ class TurnCrops(Dataset):
 
     def __getitem__(self, i):
         r = self.rows[i]
-        img = cv2.imread(str(self.root / "crops" / r["crop"]))
+        sheet = cv2.imread(str(self.root / "crops" / r["crop"]))
+        images = np.split(sheet, r.get("frames", 1))
+        single = len(images) == 1
+        images = [images[min(j, len(images) - 1)] for j in range(self.frames)]
         axis, layer, angle = r["axis"], r["layer"], r["angle"]
+        rng = self.rng
         if self.train:
-            rng = self.rng
-            crop = crop_square(img, *jitter_square(r["cache_box"], rng), self.size)
-            k = int(rng.integers(8))
-            crop = d4_image(crop, k)
-            if r["turn"]:
-                axis, layer, angle = d4_label(k, axis, layer, angle)
-            crop = photometric(crop, rng)
+            square = jitter_square(r["cache_box"], rng)
         elif self.jitter_seed is not None:
             rng = np.random.default_rng([self.jitter_seed, i])
-            crop = crop_square(img, *jitter_square(r["cache_box"], rng), self.size)
+            square = jitter_square(r["cache_box"], rng)
         else:
-            crop = crop_square(img, *square_around(r["cache_box"]), self.size)
-        return torch.from_numpy(np.ascontiguousarray(crop)), torch.from_numpy(
-            targets(r["turn"], axis, layer, angle)
-        )
+            square = square_around(r["cache_box"])
+        cx, cy, side = square
+        drift = rng.normal(0, 0.01, 2) * side if self.train and single else np.zeros(2)
+        crops = [
+            crop_square(im, cx + j * drift[0], cy + j * drift[1], side, self.size)
+            for j, im in enumerate(images)
+        ]
+        if self.train:
+            k, seed = int(rng.integers(8)), int(rng.integers(2**32))
+            if r["turn"]:
+                axis, layer, angle = d4_label(k, axis, layer, angle)
+            crops = [photometric(d4_image(c, k), np.random.default_rng(seed), rng) for c in crops]
+        token = r.get("token", -1)  # -1: not labelled
+        if token > 0 and self.train:
+            token = d4_tokens(k)[token]
+        # 8th: the layer targets count (a wide move or rotation has none); 9th: move token
+        extra = [0.0 if r.get("token_only") else 1.0, token]
+        y = np.concatenate([targets(r["turn"], axis, layer, angle), np.float32(extra)])
+        return torch.from_numpy(np.concatenate(crops, axis=2)), torch.from_numpy(y)
 
 
 def seed_worker(_):
@@ -167,12 +192,27 @@ def seed_worker(_):
 
 
 def to_tensor(batch_bgr: torch.Tensor, device) -> torch.Tensor:
-    """(B, H, W, 3) BGR uint8 -> (B, 3, H, W) RGB float 0..1 on the device."""
-    return batch_bgr.to(device).flip(-1).permute(0, 3, 1, 2).float().div_(255)
+    """(B, H, W, 3 x frames) BGR uint8 -> (B, 3 x frames, H, W) RGB float 0..1 on the device."""
+    x = batch_bgr.to(device)
+    rgb = x.reshape(*x.shape[:3], -1, 3).flip(-1).reshape(x.shape)
+    return rgb.permute(0, 3, 1, 2).float().div_(255)
 
 
 # ------------------------------------------------------------------------------ loss
 def loss_fn(out: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, dict]:
+    """Layer targets for rows that have them, plus the move token for rows that have one."""
+    layers = y[:, 7] > 0
+    total, parts = layer_loss(out[layers], y[layers])
+    if out.shape[1] > N_OUT:
+        token = y[:, 8].long()
+        ce = torch.nn.functional.cross_entropy(
+            out[:, N_OUT:], token, ignore_index=-1, label_smoothing=0.05, reduction="sum"
+        ) / (token >= 0).sum().clamp(min=1)
+        total, parts["token"] = total + ce, ce.item()
+    return total, parts
+
+
+def layer_loss(out: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, dict]:
     n = len(out)
     turn_t, cls, w, has, tgt = y[:, 0], y[:, 1].long(), y[:, 2], y[:, 3] >= 0, y[:, 4:6]
     l_turn = torch.nn.functional.binary_cross_entropy_with_logits(out[:, 0], turn_t)
@@ -259,6 +299,29 @@ def evaluate(out: np.ndarray, y: np.ndarray) -> dict:
     return m
 
 
+def by_source(out: np.ndarray, y: np.ndarray, rows: list[dict]) -> dict:
+    """``evaluate`` on each kind of held-out data: single renders at the top level (comparable
+    across models), animated solves under "sequence", real still clips under "still"."""
+    source = np.array([r.get("source", "render") for r in rows])
+    result = evaluate(out[source == "render"], y[source == "render"])
+    if (source == "sequence").any():
+        result["sequence"] = evaluate(out[source == "sequence"], y[source == "sequence"])
+    still = source == "still"
+    known = y[:, 8] >= 0
+    if out.shape[1] > N_OUT and known.any():
+        right = out[known, N_OUT:].argmax(1) == y[known, 8]
+        moving = y[known, 8] > 0
+        result["token_acc"] = {
+            "moving": float(right[moving].mean()),
+            "idle": float(right[~moving].mean()),
+        }
+    if still.any():
+        result["still"] = {
+            "n": int(still.sum()), "false_turning_rate": float((out[still, 0] > 0).mean())
+        }  # fmt: skip
+    return result
+
+
 def predict_loader(net, loader, device) -> tuple[np.ndarray, np.ndarray]:
     net.eval()
     outs, ys = [], []
@@ -275,20 +338,21 @@ def eval_model(path: Path, root: Path, rows: list[dict], size: int) -> dict:
     model = TurnModel(path)
     result = {"model": str(path)}
     for name, seed in (("exact", None), ("jitter", 0)):
-        ds = TurnCrops(root, rows, model.size, train=False, jitter_seed=seed)
+        ds = TurnCrops(root, rows, model.size, False, len(model.offsets), seed)
         crops, ys = zip(*(ds[i] for i in range(len(ds))), strict=True)
         out = np.concatenate([model.raw(np.stack([c.numpy() for c in crops[i : i + 64]]))
                               for i in range(0, len(crops), 64)])  # fmt: skip
-        result[name] = evaluate(out, np.stack([y.numpy() for y in ys]))
+        y = np.stack([y.numpy() for y in ys])
+        result[name] = by_source(out, y, rows)
     frame = np.random.default_rng(0).integers(0, 255, (720, 1280, 3), np.uint8)
     from mlcube.detection.cube import CubeDetection
 
     det = CubeDetection((500, 200, 700, 420), np.zeros((4, 2), np.int32), 1.0)
-    for _ in range(10):
-        model.predict(frame, det, 0.0)
+    for i in range(10):
+        model.predict(frame, det, i / 60)
     t0 = time.perf_counter()
-    for _ in range(200):
-        model.predict(frame, det, 0.0)
+    for i in range(10, 210):
+        model.predict(frame, det, i / 60)
     result["ms_per_frame"] = (time.perf_counter() - t0) / 200 * 1000
     return result
 
@@ -301,6 +365,7 @@ def main() -> None:
     parser.add_argument("--arch", default="yolo11n", choices=["yolo11n", "yolo11n_p4", "tiny"])
     parser.add_argument("--init", help="detector checkpoint for the backbone, e.g. cube_det_v3.pt")
     parser.add_argument("--weights", help="turn model .pt to continue from (whole network)")
+    parser.add_argument("--tokens", action="store_true", help="also learn the move tokens")
     parser.add_argument("--size", type=int, default=INPUT)
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--batch", type=int, default=64)
@@ -336,16 +401,25 @@ def main() -> None:
     (run_dir / "run_record.json").write_text(json.dumps(record, indent=2))
 
     device = torch.device(args.device)
-    net = build_net(args.arch, args.size, None if args.weights else args.init)
+    offsets = labels["meta"].get("offsets", [0.0])
+    frames, n_out = len(offsets), N_OUT + (N_TOKENS if args.tokens else 0)
+    net = build_net(args.arch, args.size, None if args.weights else args.init, frames, n_out)
     if args.weights:
-        net.load_state_dict(torch.load(args.weights, map_location="cpu")["state_dict"])
+        state, own = torch.load(args.weights, map_location="cpu")["state_dict"], net.state_dict()
+        for k, v in state.items():  # weights without move tokens fill what they have
+            if v.shape != own[k].shape:
+                own[k][: len(v)] = v
+                state[k] = own[k]
+        net.load_state_dict(state)
     net = net.to(device)
-    train_ds = TurnCrops(args.data, train_rows, args.size, train=True)
+    train_ds = TurnCrops(args.data, train_rows, args.size, True, frames)
     loader = DataLoader(
         train_ds, args.batch, shuffle=True, num_workers=args.workers, drop_last=True,
         worker_init_fn=seed_worker, persistent_workers=args.workers > 0,
     )  # fmt: skip
-    held_loader = DataLoader(TurnCrops(args.data, held, args.size, train=False), 128)
+    held_loader = DataLoader(
+        TurnCrops(args.data, held, args.size, False, frames), 128, num_workers=2
+    )
     head = [p for n, p in net.named_parameters() if not n.startswith("backbone.")]
     groups = [{"params": net.backbone.parameters(), "lr": args.backbone_lr},
               {"params": head, "lr": args.lr}]  # fmt: skip
@@ -374,7 +448,7 @@ def main() -> None:
                 sums[k] = sums.get(k, 0) + v
             n += 1
         train_s = time.time() - t0
-        m = evaluate(*predict_loader(net, held_loader, device))
+        m = by_source(*predict_loader(net, held_loader, device), held)
         with torch.no_grad():  # ~0.1 at the start; near 0 means the features collapsed
             feat_std = net.backbone(probe_x).std(0).mean().item()
         row = {
@@ -387,13 +461,23 @@ def main() -> None:
             "mae_turning": round(m["mae_true_class_turning"], 2),
             "feat_std": round(feat_std, 4),
         }
+        if "sequence" in m:
+            q = m["sequence"]
+            row["seq"] = {k: round(q[k], 4) for k in (
+                "turning_auc", "axis_layer_acc_gt10", "angle_sign_acc_10_35",
+                "mae_true_class_turning")}  # fmt: skip
+        if "still" in m:
+            row["still_false"] = round(m["still"]["false_turning_rate"], 4)
+        if "token_acc" in m:
+            row["token"] = {k: round(v, 3) for k, v in m["token_acc"].items()}
         torch.save(net.state_dict(), run_dir / "last.pt")  # weights only, for a mid-way look
         log.write(json.dumps(row) + "\n")
         log.flush()
         print(json.dumps(row), flush=True)
 
     weights = Path("models") / f"{args.name}.pt"
-    config = {"arch": args.arch, "size": args.size, "margin": MARGIN, "n_out": N_OUT}
+    config = {"arch": args.arch, "size": args.size, "margin": MARGIN, "n_out": n_out,
+              "offsets": offsets}  # fmt: skip
     torch.save({"config": config, "state_dict": net.cpu().state_dict(), "record": record}, weights)
     result = eval_model(weights, args.data, held, args.size)
     (run_dir / "eval.json").write_text(json.dumps(result, indent=2))

@@ -16,16 +16,17 @@ layer, and its angle modulo 90 degrees. Decoding has three stages.
    hypothesis agrees on it, usually one to three frames after the layer settles; ``max_lag``
    caps the wait.
 2. How far each run of frames on one layer turned: a frame gives the angle only modulo 90
-   degrees. A second Viterbi picks the multiple of 90 degrees to add to each frame so the
-   track has the least acceleration energy (squared velocity changes over time, so dropped
-   frames simply widen the step), from rest at 0 on the frame before the run to rest on the
-   idle frame after it. This is velocity continuity: a fast flick whose frame-to-frame step
-   approaches 45 degrees still unwraps when two frames fall inside it, and a reading near
-   +-45 whose sign flips with noise is just another candidate. Frames confidently showing
-   another layer may carry an unrelated angle; the track may drop them as outliers at a
-   fixed cost. Priors: a run reads as no turn only if that is clearly smoother
-   (``turn_prior_deg``), and never as more than a double. The track's end, rounded to
-   quarter turns, is the turn; zero (a blip, an aborted turn) emits nothing.
+   degrees. By default (``method="fit"``) the run's angles are compared with a smooth turn by
+   each of -2 .. 2 quarters, over all starts and durations; a quarter reads 0 -> 45, then
+   -45 -> 0. Each frame's error is clipped, so no single reading decides. The real turn
+   model's angles are often 10-20 degrees off near the middle of a turn, and there this
+   decodes far more turns than exact unwrapping. Runs shorter than ``fit_min_frames``, and
+   everything with ``method="track"``, use a second Viterbi instead: it adds the multiple of
+   90 degrees to each frame that gives the track the least acceleration energy, from rest
+   before the run to rest after it. That is better on clean angles and very fast flicks, but
+   one wrong sign can cancel a turn. Frames confidently showing another layer may carry an
+   unrelated angle and are left out (fit) or may be dropped at a fixed cost (track). Zero
+   quarters (a blip, an aborted turn) emits nothing.
 3. Doubles: one motion through 180 degrees is one run and gives ``X2`` directly. Two
    quarter turns of one layer in the same direction with at most ``merge_gap`` between them
    (and no lost frames) merge into one double: notation writes ``R R`` as ``R2``, and a
@@ -44,23 +45,23 @@ at once (consecutive same-layer quarters then stay separate). Cost: 0.05 ms per 
 average, a few ms at most when a long run closes. A gap in the estimates longer than
 ``max_gap`` (cube lost) closes everything and starts again from idle.
 
-Accuracy on simulated streams (``mlcube.moves.simulate``, 6 random solves of 200 moves per
-cell, streaming; accuracy = 1 - edit distance / moves, doubles, slices and corner cutting
-included; noise presets in ``simulate.NOISE``: moderate = 4 deg angle noise, 3% label
-flicker, 1% dropped frames, false blips; lossy = moderate plus losing the cube for 30-100 ms
-every 1000 frames; heavy = 8 deg, 10% flicker in longer, confident bursts, 3% drops plus
-losses, a blip a second):
+Accuracy on simulated streams (``mlcube.moves.simulate``, 3 random solves of 200 moves per
+cell; accuracy = 1 - edit distance / moves, doubles, slices and corner cutting included;
+noise presets in ``simulate.NOISE``: moderate = 4 deg angle noise, 3% label flicker, 1%
+dropped frames, false blips; lossy = moderate plus losing the cube for 30-100 ms every 1000
+frames; heavy = 8 deg, 10% flicker in longer, confident bursts, 3% drops plus losses, a blip
+a second):
 
     noise     fps   TPS 4   TPS 6   TPS 8  TPS 10  TPS 12  TPS 14
-    clean      30   100.0    99.5    88.9    60.0    31.4    23.4
-    clean      40   100.0   100.0    99.7    94.4    74.6    47.9
-    clean      60   100.0   100.0   100.0   100.0    99.8    96.2
-    moderate   30    98.8    94.3    75.8    43.8    28.7    24.2
-    moderate   40    99.8    99.0    95.8    84.3    60.2    39.8
-    moderate   60    99.7    99.8    99.7    99.4    93.8    86.8
-    lossy      60    99.2    98.9    99.4    98.4    92.3    85.8
-    heavy      40    77.0    78.4    71.2    58.3    41.9    32.2
-    heavy      60    77.2    78.2    81.6    75.2    70.2    60.1
+    clean      40   100.0   100.0   100.0    97.2    80.0    54.2
+    clean      60   100.0   100.0   100.0   100.0    99.7    97.7
+    moderate   40    99.3    98.3    93.5    86.0    64.3    42.0
+    moderate   60   100.0   100.0    99.8    98.2    94.2    87.2
+    lossy      60    99.7    99.0    99.5    97.2    93.7    86.8
+    heavy      60    76.7    78.0    80.0    73.2    71.5    62.8
+
+With the real turn model see ``docs/findings/turn-tracking-real.html``
+(``scripts/evaluate_turns.py``).
 
 Where it breaks. Aliasing: the angle track needs about two frames inside a quarter turn to
 tell +90 from -90; with one, its reading sits near 45 degrees and the direction is a coin
@@ -108,7 +109,15 @@ class DecoderParams:
     label_floor: float = 0.15  # weight of a uniform mix-in to the per-frame layer probabilities
     max_lag: float = 0.5  # streaming: force decisions on frames older than this
     max_gap: float = 0.3  # no estimates for this long (cube lost): close everything, restart
-    # Angle track per run
+    # How far a run turned: "fit" compares its angles with whole turns (robust to readings that
+    # are 10-20 degrees off), "track" unwraps them exactly (needs clean angles)
+    method: str = "fit"
+    fit_min_frames: int = 3  # shorter runs always use "track": too few readings to fit
+    fit_sigma_deg: float = 8.0  # typical error of one angle reading
+    fit_clip_deg: float = 35.0  # errors count at most this much, so one frame cannot decide
+    fit_nothing: float = 0.0  # extra cost of calling a run no turn at all, in nats
+    fit_double: float = 1.0  # extra cost of a double over a quarter turn
+    # Exact angle track (short runs, or method "track")
     turn_prior_deg: float = 50.0  # cost of reading a run as no turn at all
     outlier_deg: float = 40.0  # cost of dropping a frame that shows another layer; drops
     # readings about outlier_deg / sqrt(6) (16 degrees) or more off the track
@@ -303,7 +312,6 @@ class TurnDecoder:
 
     def _measure(self, run: _Run, nxt: _Frame | None, nxt_state: int) -> CameraTurn | None:
         p = self.params
-        close = p.settle_window
         frames = run.frames
         # The track starts at rest at 0 on the frame before the run, and ends at rest on the
         # idle frame after it if that is near enough (after a longer gap, anything may have
@@ -318,6 +326,10 @@ class TurnDecoder:
             times.append(nxt.t)
             angles.append(nxt.angle)
             suspect.append(False)
+        if p.method == "fit" and len(frames) >= p.fit_min_frames:
+            keep = [not s for s in suspect]
+            q = fit_turn(np.array(times)[keep], np.array(angles)[keep], self._dt, p)
+            return self._turn(run, nxt, q)
         fixed = np.zeros(len(times), bool)
         fixed[:2] = True
         skip = np.where(suspect, math.radians(p.outlier_deg) ** 2 / self._dt**3, np.inf)
@@ -330,9 +342,13 @@ class TurnDecoder:
             rest_end=settled,
             zero_cost=math.radians(p.turn_prior_deg) ** 2 / self._dt**3,
         )
-        q = round(theta[np.flatnonzero(kept)[-1]] / QUARTER)  # -2 .. 2
+        return self._turn(run, nxt, round(theta[np.flatnonzero(kept)[-1]] / QUARTER))
+
+    def _turn(self, run: _Run, nxt: _Frame | None, q: int) -> CameraTurn | None:
+        """The run as ``q`` quarter turns (-2 .. 2), timed by its first and last frame."""
         if q == 0:
             return None
+        frames, close = run.frames, self.params.settle_window
         start = frames[0].t
         if run.prev is not None and start - run.prev.t <= close:
             start = (start + run.prev.t) / 2
@@ -385,6 +401,34 @@ class TurnDecoder:
     def _take(self) -> list[CameraTurn]:
         out, self._out = self._out, []
         return out
+
+
+def fit_turn(times: np.ndarray, angles: np.ndarray, dt: float, p: DecoderParams) -> int:
+    """Quarter turns (-2 .. 2) whose smooth motion best explains angles known modulo 90 degrees.
+
+    A quarter turn reads 0 -> 45, then -45 -> 0 (the mirror image when turned the other way).
+    Every start and duration on a half-frame grid is tried; the cost is the squared angle
+    error in units of ``fit_sigma_deg``, clipped per frame, plus a prior per outcome.
+    """
+    sigma, clip = math.radians(p.fit_sigma_deg), math.radians(p.fit_clip_deg)
+
+    def cost(track: np.ndarray) -> np.ndarray:
+        err = (angles - track + QUARTER / 2) % QUARTER - QUARTER / 2
+        return 0.5 * (np.minimum(np.abs(err), clip) ** 2).sum(-1) / sigma**2
+
+    span = times[-1] - times[0]
+    starts = np.arange(times[0] - dt, times[-1], dt / 2)
+    lengths = np.arange(2 * dt, span + 3 * dt, dt / 2)
+    s, d = (g.ravel()[:, None] for g in np.meshgrid(starts, lengths))
+    ok = (s + d <= times[-1] + 2 * dt).ravel()  # the turn ends about when the run does
+    x = np.clip((times[None] - s[ok]) / d[ok], 0, 1)
+    motion = QUARTER * x * x * (3 - 2 * x)
+    best_q, best = 0, float(cost(np.zeros_like(angles))) + p.fit_nothing
+    for q in (1, -1, 2, -2) if len(motion) else ():
+        c = float(cost(q * motion).min()) + (p.fit_double if abs(q) == 2 else 0.0)
+        if c < best:
+            best_q, best = q, c
+    return best_q
 
 
 def unwrap_turn(

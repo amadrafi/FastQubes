@@ -115,7 +115,7 @@ def test_moves_in_solver_notation():
     assert format_sequence([m.move for m in moves]) == format_sequence(alg)
 
 
-def _accuracy(fps, tps, noise, seeds, observable_only=False):
+def _accuracy(fps, tps, noise, seeds, observable_only=False, params=None):
     errors = n = 0
     for seed in seeds:
         rng = np.random.default_rng(seed)
@@ -123,13 +123,13 @@ def _accuracy(fps, tps, noise, seeds, observable_only=False):
         turns = random_turns(200, rng, style)
         frames = []
         est = simulate(turns, rng, fps, noise, skew=style.skew, truth=frames)
-        al = align(decode(est), turns)
+        dec = decode(est, params)
+        al = align(dec, turns)
         if not observable_only:
             errors, n = errors + al.errors, n + al.n_truth
             continue
         # Only turns the turn model showed in two or more frames with the right label.
         good = Counter(f.turn for f in frames if f.turn and f.visible and not f.flicker)
-        dec = decode(est)
         for x, y in al.ops:
             if y is not None and good[turns[y]] >= 2:
                 n += 1
@@ -147,9 +147,24 @@ def test_accuracy_60fps_moderate_noise(tps):
 def test_accuracy_60fps_tps10():
     # A quarter turn at TPS 10 spans two to four frames; when noise leaves it one or none
     # with the right label, it is lost to perception. Across seeds accuracy is 98.3-99.7%;
-    # on turns shown in two good frames it stays above 99%.
-    assert _accuracy(60, 10, NOISE["moderate"], seeds=range(3)) >= 0.985
-    assert _accuracy(60, 10, NOISE["moderate"], seeds=range(3), observable_only=True) >= 0.99
+    # on turns shown in two good frames it stays above 99%. That is the exact angle track; the
+    # default fit gives up about half a percent on these clean angles and gains far more on
+    # the angles the turn model really delivers (see the next test).
+    track = DecoderParams(method="track")
+    args = dict(fps=60, tps=10, noise=NOISE["moderate"], seeds=range(3))
+    assert _accuracy(**args, params=track) >= 0.985
+    assert _accuracy(**args, params=track, observable_only=True) >= 0.99
+    assert _accuracy(**args) >= 0.98
+
+
+def test_one_bad_angle_does_not_cancel_a_turn():
+    # Readings from a real clip: the layer turns one way (+90), but one frame near the start
+    # has the wrong sign. Exact unwrapping sums them to nothing; the fit still sees a turn.
+    deg = [-1, -8, 44, 43, -42, -30, -20, -14, -5]
+    frames = [(0.0, 0.02)] * 4 + [(a, 0.95) for a in deg] + [(0.0, 0.02)] * 8
+    est = [TurnEstimate(i / 40, p, 0, -1, math.radians(a), 0.9) for i, (a, p) in enumerate(frames)]
+    assert [(t.axis, t.layer, t.quarter_turns) for t in decode(est)] == [(0, -1, 1)]
+    assert decode(est, DecoderParams(method="track")) == []
 
 
 def test_accuracy_when_the_cube_is_lost_now_and_then():

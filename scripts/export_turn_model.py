@@ -2,9 +2,9 @@
 
     python scripts/export_turn_model.py models/turn_v1.pt    # -> models/turn_v1.mlpackage
 
-Input ``image``: (1, 3, size, size) float RGB in 0..1, the crop from ``crop_cube``.
-Output ``heads``: (1, 28), decoded by ``mlcube.moves.turn_model.decode_outputs``. The crop size
-and margin are stored in the package metadata, so ``TurnModel`` reads them from there.
+Input ``image``: (1, 3 x frames, size, size) float RGB in 0..1, the crop from ``TurnModel.crop``.
+Output ``heads``: (1, 28), decoded by ``mlcube.moves.turn_model.decode_outputs``. The crop size,
+margin and frame offsets are stored in the package metadata, so ``TurnModel`` reads them from there.
 Tries TorchScript tracing first, then ``torch.export`` (coremltools 9 is not tested with
 every torch release).
 """
@@ -21,10 +21,22 @@ from mlcube.moves.turn_model import N_OUT, build_net, decode_outputs
 from mlcube.moves.turns import wrap_angle
 
 
-def convert(net, example):
+class WithInner(torch.nn.Module):
+    """Also hands out the inner features, for the sequence model."""
+
+    def __init__(self, net):
+        super().__init__()
+        self.net = net
+
+    def forward(self, x):
+        inner = self.net.inner(x)
+        return self.net.fc[3:](inner), inner
+
+
+def convert(net, example, names):
     common = dict(
         inputs=[ct.TensorType(name="image", shape=tuple(example.shape))],
-        outputs=[ct.TensorType(name="heads")],
+        outputs=[ct.TensorType(name=n) for n in names],
         convert_to="mlprogram",
         minimum_deployment_target=ct.target.macOS13,
     )
@@ -44,21 +56,32 @@ def convert(net, example):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("weights", type=Path)
+    parser.add_argument(
+        "--inner",
+        action="store_true",
+        help="add the inner features (output ``inner``) for the sequence model",
+    )
     parser.add_argument("--out", type=Path, help="default: weights path with .mlpackage")
     args = parser.parse_args()
 
     ckpt = torch.load(str(args.weights), map_location="cpu", weights_only=False)
     cfg = ckpt["config"]
-    net = build_net(cfg["arch"], cfg["size"])
+    offsets = cfg.get("offsets", [0.0])
+    net = build_net(cfg["arch"], cfg["size"], frames=len(offsets), n_out=cfg.get("n_out", N_OUT))
     net.load_state_dict(ckpt["state_dict"])
     net.eval()
-    example = torch.rand(1, 3, cfg["size"], cfg["size"])
-    model, front = convert(net, example)
+    shape = (1, 3 * len(offsets), cfg["size"], cfg["size"])
+    example = torch.rand(*shape)
+    if args.inner:
+        model, front = convert(WithInner(net).eval(), example, ["heads", "inner"])
+    else:
+        model, front = convert(net, example, ["heads"])
     model.short_description = (
-        "ML-Cube turn model: turning logit, 9 axis-layer logits, 3x(sin 4a, cos 4a)"
+        "ML-Cube turn model: turning logit, 9 axis-layer logits, 9x(sin 4a, cos 4a)"
     )
     meta = model.user_defined_metadata
     meta.update(size=str(cfg["size"]), margin=str(cfg["margin"]), arch=cfg["arch"],
+                offsets=",".join(str(v) for v in offsets),
                 source=str(args.weights), converter=front)  # fmt: skip
     out = args.out or args.weights.with_suffix(".mlpackage")
     model.save(str(out))
@@ -69,17 +92,17 @@ def main() -> None:
     rng = np.random.default_rng(0)
     diffs, same, angle_err = [], 0, []
     for _ in range(20):
-        x = rng.random((1, 3, cfg["size"], cfg["size"]), np.float32)
+        x = rng.random(shape, np.float32)
         with torch.no_grad():
-            ref = net(torch.from_numpy(x)).numpy().reshape(N_OUT)
-        got = np.asarray(reloaded.predict({"image": x})["heads"]).reshape(N_OUT)
+            ref = net(torch.from_numpy(x)).numpy().ravel()
+        got = np.asarray(reloaded.predict({"image": x})["heads"]).ravel()
         diffs.append(np.abs(ref - got).max())
         a, b = decode_outputs(ref), decode_outputs(got)
         same += (a.axis, a.layer) == (b.axis, b.layer)
         angle_err.append(abs(np.degrees(wrap_angle(a.angle - b.angle))))  # +-45 meet
     print(f"max |torch - coreml| = {max(diffs):.4f}; same axis-layer {same}/20; "
           f"angle diff max {max(angle_err):.2f} deg")  # fmt: skip
-    x = rng.random((1, 3, cfg["size"], cfg["size"]), np.float32)
+    x = rng.random(shape, np.float32)
     for _ in range(10):
         reloaded.predict({"image": x})
     t0 = time.perf_counter()

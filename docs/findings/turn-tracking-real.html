@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML-Cube findings: turn tracking on the real cube</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --ink: #1d1c1a; --muted: #67645e; --line: #e4e1da;
+    --accent: #1f6f5c; --accent-soft: #dcefe9; --warn: #b4581a; --warn-soft: #f8e9dc;
+    --bad: #a8322d; --bar-old: #c9c4b8; --bar-new: #1f6f5c; --bar-v2: #2f4f9e; --code: #f2f0ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --surface: #1f1f1c; --ink: #ecebe6; --muted: #a09d95; --line: #33322e;
+      --accent: #6fcdb3; --accent-soft: #1d332d; --warn: #e79b5c; --warn-soft: #3a2a1c;
+      --bad: #ec8079; --bar-old: #56534c; --bar-new: #4fb69b; --bar-v2: #7f9be6; --code: #272724;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 24px; margin-bottom: 32px; }
+  .kicker { color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 8px 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 48px 0 12px; letter-spacing: -.005em; }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--muted); margin: 0; }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 24px 0 8px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.good b { color: var(--accent); }
+  .stat.bad b { color: var(--bad); }
+  .tablewrap { overflow-x: auto; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  tr.total td { font-weight: 700; }
+  td.low { color: var(--bad); }
+  figure { margin: 18px 0 22px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 8px; }
+  .note { background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 15px; }
+  .note.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 12px 0 18px; }
+  pre code { background: none; padding: 0; }
+  ul, ol { padding-left: 22px; margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">ML-Cube findings &middot; Phase 3 &middot; Turn tracking</div>
+  <h1>Turn tracking now works on a real clip: 25 of 30 moves right, up from 3</h1>
+  <p class="lede">Three changes did it: showing the model three frames instead of one, a few real frames of a
+  <em>turning</em> cube in training, and a decoder that tolerates noisy angles. One slow clip is a small test,
+  so read 83% as &ldquo;it works&rdquo;, not as the accuracy to expect in a solve.</p>
+  <p class="meta"><b>Update:</b> replaced by a model that reads fast turning and all kinds of move: <a href="sequence-model.html">reading moves as a sequence</a>.</p>
+  <p class="meta">16 December 2026 &middot; MacBook Pro M2 Pro, 16 GB &middot; follows <a href="turn-model.html">the first turn model</a></p>
+
+<div class="stats">
+  <div class="stat good"><b>83%</b><span>moves right on a real clip (30 turns at 2.75 TPS, 40 fps); 95% interval about 66&ndash;93%</span></div>
+  <div class="stat good"><b>2.58</b><span>TPS measured on that clip; the true value is 2.75</span></div>
+  <div class="stat"><b>78%</b><span>moves right on 8 held-out animated solves (166 turns, 2&ndash;12 TPS)</span></div>
+  <div class="stat bad"><b>8&ndash;11</b><span>invented turns per minute while the cube is only rotated</span></div>
+</div>
+
+<h2>Results</h2>
+<p>All rows use the same final decoder (<code>scripts/evaluate_turns.py</code>). Accuracy is 1 &minus; edit distance / moves, so
+missed, wrong and invented turns all count.</p>
+<div class="tablewrap"><table>
+  <tr><th>Model</th><th style="text-align:left;white-space:normal">What changed</th><th>Real clip, 30 turns</th><th>Animated solves, 166 turns</th><th>Invented turns / min (near_02, hands_01)</th></tr>
+  <tr><td>turn_v1</td><td style="text-align:left;white-space:normal">one frame, renders only</td><td>10%</td><td>42%</td><td>80, 61</td></tr>
+  <tr><td>turn_v2</td><td style="text-align:left;white-space:normal">three frames (now, 33 and 67 ms ago), animated renders, real clips of a cube that is not turned</td><td>17%</td><td>71%</td><td>2, 5</td></tr>
+  <tr><td>turn_v3</td><td style="text-align:left;white-space:normal">+ 32 hand-labelled real turns, layer only</td><td>57%</td><td>75%</td><td>20, 5</td></tr>
+  <tr class="total"><td>turn_v4</td><td style="text-align:left;white-space:normal">+ their approximate angle</td><td>83%</td><td>78%</td><td>11, 8</td></tr>
+</table></div>
+<p>The decoder mattered as much as the model: with the old decoder turn_v4 got 53% of the real clip and 73% of the animated solves.</p>
+<figure><img src="img/turn_v4_app.jpg" alt="The app tracking turns on the real test clip"><figcaption>The app on the test clip
+(<code>cube_app.py --track</code>). Doubles are still over-called: some of the <code>F2</code> and <code>R2</code> are single turns.</figcaption></figure>
+
+<h2>What went wrong on the way</h2>
+<h3>turn_v2 learned that a real camera means &ldquo;not turning&rdquo;</h3>
+<p>Its scores on renders and on still clips were both much better, and it decoded 5 of 30 real turns. Every real training
+frame was labelled not turning, so the look of a real camera became the signal. It named the right layer on 72% of
+real mid-turn frames while giving &ldquo;turning&rdquo; a median probability of 2%. Only a labelled real clip of turning showed this.</p>
+<h3>Without real angles, turns summed to nothing</h3>
+<p>turn_v3 named the right layer on 92% of real mid-turn frames, but its angle started the right way (+5&deg;, +15&deg;, +20&deg;) and
+then slid back through 0 instead of passing 45&deg;. Training on a smooth turn between the labelled start and end, good to
+about 10&ndash;15&deg;, raised the turns whose angles simply add up correctly from 8 to 17 of 30.</p>
+<h3>The decoder took every angle as exact</h3>
+<p>One frame with the wrong sign cancelled a whole turn. It now picks the whole number of quarter turns that best fits
+all frames, with each frame&rsquo;s error capped. On perfectly clean simulated angles at 10 TPS this costs about half a percent.</p>
+
+<h2>How the real turns were labelled</h2>
+<p>By eye from crops of the cube every 70&ndash;130 ms (<code>slow_turns_00</code>, 0&ndash;12 s, test; <code>slow_turns_03</code>, 1&ndash;18 s,
+training). Each label was then checked by tracking all 54 stickers through the labelled moves and comparing every face that
+could be read. Test clip: 0 contradictions in 249 repeated sticker readings. Reversing any one of the hidden back-layer turns gives
+12&ndash;28 contradictions, except the one at 10.5 s, whose direction rests on the image alone.</p>
+
+<h2>Limitations</h2>
+<ul>
+  <li>One test clip, slow turning, and the same person, cube, room and day as the training clip. Fast solves are not measured.</li>
+  <li>The test clip guided what to fix next (not any setting), so 83% is somewhat optimistic. The next number should come from new clips.</li>
+  <li>Decoder settings were tuned on the same 8 animated solves the 78% is measured on.</li>
+  <li>Wide moves, and slices on the real cube, are not in the real labels.</li>
+</ul>
+
+<h2>Next steps</h2>
+<ol>
+  <li>Record drills (<code>scripts/record_drills.py</code>): the moves are known, which gives new test clips and training data without labelling by eye.</li>
+  <li>Use the scanned state: only legal moves that match the visible colours are possible, which should fix most quarter/double mix-ups.</li>
+  <li>More real turning at solving speed, at 60 fps.</li>
+</ol>
+
+<h2>How to reproduce</h2>
+<pre><code>python scripts/build_turn_dataset.py data/synth/v1 data/synth/v2 data/synth/v3 --sequences data/synth/turns_v1 \
+    --sequence-holdout 46 --still near_01 hands_00 hands_02 --still-holdout near_02 hands_01 \
+    --labelled slow_turns_03 --clips data/raw/20261121 --out data/annotated/turn_v4
+python scripts/train_turn_model.py data/annotated/turn_v4 --name turn_v4 --arch yolo11n_p4 \
+    --weights models/turn_v3.pt --epochs 8 --lr 7e-4 --backbone-lr 1.5e-4 --warmup 0.5
+python scripts/export_turn_model.py models/turn_v4.pt
+python scripts/evaluate_turns.py --model models/turn_v4.mlpackage --sequences data/synth/turns_v1 --first 46 \
+    --labelled data/raw/20261121/slow_turns_00.mp4 --still data/raw/20261121/near_02.mp4 data/raw/20261121/hands_01.mp4</code></pre>
+<footer>Raw results (not in git): <code>runs/turn_v*/end_to_end.json</code>. Labels: <code>data/raw/20261121/*.turns.json</code>.
+turn_v4 was fine-tuned from turn_v3, which was fine-tuned from turn_v2 (20 epochs from the detector&rsquo;s backbone).</footer>
+</main>
+</body>
+</html>

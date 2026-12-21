@@ -65,6 +65,9 @@ def test_presets_name_the_expected_faces():
     assert SolverView("facing").to_move(1, 1, 2).base == "D"
     assert SolverView("top_down").to_move(1, 1, 2).base == "F"
     assert SolverView("top_down").to_move(2, -1, 2).base == "U"  # nearest the camera
+    # Overhead, solver at the image top: U nearest the camera, R image left, F image top.
+    overhead = SolverView("overhead")
+    assert [overhead.to_move(*t, 2).base for t in ((2, -1), (0, -1), (1, -1))] == ["U", "R", "F"]
 
 
 def test_turn_and_timed_move():

@@ -16,6 +16,9 @@ Presets:
   U = -y, F = -z.
 - ``top_down``: camera above, looking down, image top away from the solver. R = +x,
   U = -z, F = +y.
+- ``overhead``: webcam on the monitor tilted down at the hands, the solver at the top of the
+  image. It sees mostly the U face. R = -x, U = -z, F = -y. This is the project's own desk
+  setup; ``facing`` is for a camera level with the cube, which sees the B face.
 
 Notation is relative to how the cube is held, and so are camera-aligned axes: after a
 whole-cube rotation the face on the solver's right is still R. The mapping assumes the cube
@@ -41,6 +44,7 @@ PRESETS: dict[str, tuple[tuple[int, int, int], ...]] = {
     "facing": ((-1, 0, 0), (0, -1, 0), (0, 0, 1)),
     "behind": ((1, 0, 0), (0, -1, 0), (0, 0, -1)),
     "top_down": ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
+    "overhead": ((-1, 0, 0), (0, 0, -1), (0, -1, 0)),
 }
 
 # Base -> (outward normal in the solver frame, layer coordinate along it). A clockwise

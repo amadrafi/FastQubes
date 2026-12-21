@@ -100,6 +100,11 @@ def apply_sequence(state: str, moves: str | list[Move]) -> str:
     return state
 
 
+def is_solved(state: str) -> bool:
+    """Every face one colour, whichever way the cube is held."""
+    return all(len(set(state[i : i + 9])) == 1 for i in range(0, 54, 9))
+
+
 def facelet_name(i: int) -> str:
     """Kociemba facelet label, e.g. 0 -> 'U1', 53 -> 'B9'."""
     return f"{FACES[i // 9]}{i % 9 + 1}"
