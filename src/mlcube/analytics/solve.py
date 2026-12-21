@@ -27,13 +27,16 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mlcube.moves.hold import Hold
 from mlcube.moves.notation import Move
 from mlcube.moves.turns import TimedMove
+from mlcube.state.cube import apply_sequence, is_solved
 
 METRICS = ("HTM", "QTM", "STM", "ETM")
 HEADLINE = "STM"
 PAUSE = 0.3  # seconds: a gap between moves longer than this is a pause
-FORMAT_VERSION = 1
+FORMAT_VERSION = 3
+PENALTIES = ("", "+2", "DNF")
 
 
 def move_cost(move: Move, metric: str = HEADLINE) -> int:
@@ -106,6 +109,14 @@ class SolveStats:
     execution_tps_etm: float | None
 
 
+def _moves_out(moves: list[TimedMove]) -> list[dict]:
+    return [{"move": str(m.move), "start": m.start, "end": m.end} for m in moves]
+
+
+def _moves_in(rows: list[dict]) -> list[TimedMove]:
+    return [TimedMove(Move.parse(m["move"]), m["start"], m["end"]) for m in rows]
+
+
 @dataclass
 class SolveRecord:
     """Everything analytics and replay need about one solve."""
@@ -116,6 +127,51 @@ class SolveRecord:
     start_state: str | None = None  # 54-char facelets (Kociemba URFDLB) before the first move
     view: str = "facing"  # camera placement the moves were decoded with
     video: str | None = None  # path of the recorded clip, if any
+    hold: Hold | None = None  # how the cube was held at ``start_state``, before the first move
+    solved: bool | None = None  # the solver says the cube was solved at the end (None: not said)
+    healed: list[TimedMove] | None = None  # ``moves`` corrected so that they solve the cube
+    healing: dict | None = None  # how sure that is, and the details (``moves.heal``)
+    trace: str | None = None  # file of the ``SolveTrace``, next to this record
+    # The timer (``docs/design/timer-app.md``); ``start``/``end`` are its start and stop then.
+    time: float | None = None  # official seconds, without the penalty; None: tracked only
+    penalty: str = ""  # "", "+2" or "DNF"
+    scramble: str | None = None
+    session: str | None = None  # None: the "legacy" session
+    inspection: float | None = None  # seconds of inspection used
+    video_start: float | None = None  # capture time of the video's first frame
+    start_check: dict | None = None  # how the start state was checked (mode, status, note)
+
+    def __post_init__(self) -> None:
+        if self.penalty not in PENALTIES:
+            raise ValueError(f"penalty must be one of {PENALTIES}, got {self.penalty!r}")
+
+    @property
+    def result(self) -> float | None:
+        """The time that counts: with +2 added; inf for a DNF; None if not timed."""
+        if self.time is None:
+            return None
+        if self.penalty == "DNF":
+            return float("inf")
+        return self.time + (2.0 if self.penalty == "+2" else 0.0)
+
+    @property
+    def best_moves(self) -> list[TimedMove]:
+        """The healed moves if there are any, else the moves as read."""
+        return self.moves if self.healed is None else self.healed
+
+    @property
+    def held_state(self) -> str | None:
+        """The cube before the first move, as facelets seen by the solver."""
+        if self.start_state is None:
+            return None
+        return (self.hold or Hold()).orient(self.start_state)
+
+    def solves(self, moves: list[TimedMove] | None = None) -> bool | None:
+        """Whether ``moves`` (default: the best ones) solve the cube; None if unknown."""
+        if self.held_state is None:
+            return None
+        moves = self.best_moves if moves is None else moves
+        return is_solved(apply_sequence(self.held_state, [m.move for m in moves]))
 
     @property
     def move_time(self) -> float:
@@ -164,7 +220,19 @@ class SolveRecord:
             "start_state": self.start_state,
             "view": self.view,
             "video": self.video,
-            "moves": [{"move": str(m.move), "start": m.start, "end": m.end} for m in self.moves],
+            "hold": None if self.hold is None else str(self.hold),
+            "solved": self.solved,
+            "trace": self.trace,
+            "moves": _moves_out(self.moves),
+            "healed": None if self.healed is None else _moves_out(self.healed),
+            "healing": self.healing,
+            "time": self.time,
+            "penalty": self.penalty,
+            "scramble": self.scramble,
+            "session": self.session,
+            "inspection": self.inspection,
+            "video_start": self.video_start,
+            "start_check": self.start_check,
         }
 
     @classmethod
@@ -172,12 +240,24 @@ class SolveRecord:
         if d.get("version", FORMAT_VERSION) > FORMAT_VERSION:
             raise ValueError(f"SolveRecord version {d['version']} is newer than this code")
         return cls(
-            moves=[TimedMove(Move.parse(m["move"]), m["start"], m["end"]) for m in d["moves"]],
+            moves=_moves_in(d["moves"]),
             start=d.get("start"),
             end=d.get("end"),
             start_state=d.get("start_state"),
             view=d.get("view", "facing"),
             video=d.get("video"),
+            hold=Hold.parse(d["hold"]) if d.get("hold") else None,
+            solved=d.get("solved"),
+            healed=None if d.get("healed") is None else _moves_in(d["healed"]),
+            healing=d.get("healing"),
+            trace=d.get("trace"),
+            time=d.get("time"),
+            penalty=d.get("penalty", ""),
+            scramble=d.get("scramble"),
+            session=d.get("session"),
+            inspection=d.get("inspection"),
+            video_start=d.get("video_start"),
+            start_check=d.get("start_check"),
         )
 
     def to_json(self, **kw) -> str:
