@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
     "opencv-python>=4.9",
+    "pillow>=10",  # the replay screen's text; without it cv2's plainer font
     "scipy>=1.11",
 ]
 

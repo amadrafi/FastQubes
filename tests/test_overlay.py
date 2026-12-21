@@ -1,9 +1,12 @@
+from functools import partial
+
 import numpy as np
 import pytest
 
 from mlcube.detection.cube import CubeDetection
 from mlcube.detection.face_reader import ReaderDebug
 from mlcube.moves.notation import parse_sequence
+from mlcube.moves.reader import AngleReader
 from mlcube.moves.simulate import simulate_solve
 from mlcube.moves.turns import TimedMove
 from mlcube.moves.view import SolverView
@@ -264,7 +267,7 @@ class ReplayTurnModel:
 def test_solve_mode_decodes_moves_and_tps():
     turns, estimates = simulate_solve(12, seed=3, noise="clean")
     view = SolverView("behind")
-    app, _, lines = _app(turn_model=ReplayTurnModel(estimates), view=view)
+    app, _, lines = _app(make_reader=partial(AngleReader, ReplayTurnModel(estimates)), view=view)
     img = _blank()
     app.start_solve(STATE)
     for est in estimates:
