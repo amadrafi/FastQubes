@@ -65,12 +65,13 @@ box, not yet from a projected pose. Not yet measured against 20 real scrambles w
 Exit: full real solves decoded with >= 99% of moves right at normal speed in after-solve mode.
 Live mode is kept if it stays close to that, otherwise after-solve becomes the default.
 
-Status: first version built without colours. Per frame, a turn model (`moves/turn_model.py`) reads which
-camera-aligned layer is out of line and by what angle. The decoder (`moves/decoder.py`) unwraps the angle
-into quarter turns, and `moves/view.py` names them. On simulated estimate streams, the decoder gets >= 99% of
-moves right at 60 fps and TPS <= 10. The turn model works on renders but not yet on real frames (see
-`docs/findings/turn-model.html`). Next: real labels from `scripts/record_drills.py`, then a full animated
-render (`tools/synth/render_turns.py`). Whole-cube rotations and wide moves are not read yet.
+Status: moves are read as a sequence (`moves/sequence.py`, trained with CTC on drills whose move order is known),
+from the turn model's features. All 54 kinds of move: faces, slices, wide moves, rotations. 72% of moves right on
+13 fast real test clips, 100% on R U R' U' at 11-12 TPS; slices a third, rotations 2 of 18
+(`docs/findings/sequence-model.html`). Then (`docs/findings/facing-healing-replay.html`): `seq_v4` (reversed and
+spliced clips, a move prior) 79% as read; the colours on top give how the cube is held (`moves/facing.py`) and
+checkpoints, and healing from the scanned state to solved (`moves/heal.py`, the beam search above) gives 91% of moves
+on 7 test drills. Next: real solves with traces, to measure healing on whole solves; healed solves as training data.
 
 ## Phase 4: Solve sessions and CFOP analytics
 - `SolveRecord`, solve start and end.
@@ -78,12 +79,19 @@ render (`tools/synth/render_turns.py`). Whole-cube rotations and wide moves are 
 - Time and move count per stage and per F2L pair, turns per second, recognition pauses.
 - Testable without vision, so it can be built alongside Phase 3.
 
-Status: `analytics/solve.py` has `SolveRecord` (JSON), HTM/QTM/STM/ETM counts, TPS, pauses and `LiveTPS`.
-Stage predicates and the CFOP split are still to do.
+Status: `analytics/solve.py` has `SolveRecord` (JSON), HTM/QTM/STM/ETM counts, TPS, pauses and `LiveTPS`; every
+solve is saved when it ends (`analytics/history.py`). `data/cfop.py` has stage predicates on states (used by
+healing); `analytics/cfop.py` splits each solve into cross, F2L pairs, OLL, PLL. The browser timer
+(`scripts/cube_timer.py`, `docs/design/timer-app.md`) has WCA random-state scrambles, inspection with WCA penalties,
+sessions, +2/DNF and WCA averages; every solve is tracked, recorded at 1080p and healed.
 
 ## Phase 5: Replay viewer
 3D cube replaying a `SolveRecord` at real timing, timeline with CFOP stage bands, scrubbing,
 recorded video side by side, per-stage time table.
+
+Status: in the app (h) and `scripts/replay_solves.py`: list of solves, 3D cube at real timing, moves as read and
+healed side by side, timeline with pauses, solved or not (`ui/replay.py`). The browser timer's solve page adds the
+video in sync, CFOP stage bands and a stage table.
 
 ## Phase 6: Native Core ML app
 SwiftUI macOS app (AVFoundation, Core ML, SceneKit). Models and the `SolveRecord` format carry over.

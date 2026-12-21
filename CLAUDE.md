@@ -8,8 +8,12 @@ Real-time Rubik's cube perception from a webcam for speedcubing analytics: detec
 legal state, track turns in standard notation, then CFOP analytics and replay. Target machine is a MacBook Pro
 M2 Pro (16 GB); models run on-device with Core ML. Phases and their exit criteria are in `docs/ROADMAP.md`.
 Phase 0 is done. Phase 1 has the box detector (no pose net yet). Phase 2's free-form scan runs live in
-`scripts/cube_app.py`. Phase 3's turn pipeline is built end to end, but the turn model only works on
-synthetic frames so far. Phase 4 has TPS and move counts. Measured results are written up as
+`scripts/cube_app.py`. Phase 3 reads all moves (wide moves, slices and rotations too): 79% right on fast
+real test drills as read (`turn_v6` + `seq_v4`), 91% after healing with the colours seen
+(`docs/findings/facing-healing-replay.html`); no real solve healed with confidence yet. Phase 4 has TPS, move
+counts and CFOP stages, Phase 5 a replay of past solves. The main app is now a browser cube timer
+(`scripts/cube_timer.py`, contract `docs/design/timer-app.md`); the OpenCV app stays for clip tests. Measured
+results are written up as
 self-contained HTML in `docs/findings/` (same styles across pages).
 
 ## Environments
@@ -52,22 +56,34 @@ python scripts/benchmark_training.py <data.yaml> --weights <pt> --batch 16 32 --
 Turn-model loop (flags in the script docstrings):
 
 ```bash
-python scripts/build_turn_dataset.py data/synth/v1 data/synth/v2 data/synth/v3 --out data/annotated/turn_v1 --holdout v2:0.85 v3:0.85
-python scripts/train_turn_model.py data/annotated/turn_v1 --name turn_v1 --init models/cube_det_v3.pt --epochs 40
-python scripts/export_turn_model.py models/turn_v1.pt                          # -> models/turn_v1.mlpackage
-python scripts/probe_turns.py data/raw/20261121/slow_turns_00.mp4 --detector models/cube_det_v3.mlpackage --model models/turn_v1.mlpackage --out runs/turn_v1/probe
+python scripts/build_turn_dataset.py data/synth/v1 data/synth/v2 data/synth/v3 --sequences data/synth/turns_v1 --sequence-holdout 46 --still near_01 hands_00 hands_02 --still-holdout near_02 hands_01 --labelled slow_turns_03 --clips data/raw/20261121 --out data/annotated/turn_v4
+python scripts/train_turn_model.py data/annotated/turn_v4 --name turn_v4 --arch yolo11n_p4 --weights models/turn_v3.pt --epochs 8 --lr 7e-4 --backbone-lr 1.5e-4 --warmup 0.5
+python scripts/export_turn_model.py models/turn_v4.pt                          # -> models/turn_v4.mlpackage
+python scripts/evaluate_turns.py --model models/turn_v4.mlpackage --sequences data/synth/turns_v1 --first 46 --labelled data/raw/20261121/slow_turns_00.mp4 --still data/raw/20261121/near_02.mp4   # moves right, end to end
+python scripts/align_tokens.py data/annotated/seq_v1 --model models/seq_v1.pt   # when each drill move happened, for build_turn_dataset.py --aligned
+python scripts/train_turn_model.py data/annotated/turn_v6 --name turn_v6 --arch yolo11n_p4 --weights models/turn_v5.pt --tokens --epochs 10 --lr 1e-3 --backbone-lr 2e-4 --warmup 0.5
+python scripts/cache_turn_features.py --model models/turn_v6.pt --out data/annotated/seq_v3 --reverse 16 --fast 8 --labelled slow_turns_03 --still near_01 hands_00 hands_02 hands_03 far_00 far_01 --free fast_turns_00 slow_turns_01 slow_turns_02 near_02 hands_01
+python scripts/train_sequence_model.py data/annotated/seq_v3 --name seq_v4 --epochs 14 --splice 0.5 --still-share 0.25 --vote 3   # MPS, minutes; --folds 4 to compare settings
+python scripts/export_turn_model.py models/turn_v6.pt --inner                  # the app needs the inner features
+python scripts/evaluate_drills.py --turn-model models/turn_v6.mlpackage --sequence-model models/seq_v4.pt   # test clips, live pipeline
+python scripts/evaluate_facing.py                                              # how the cube is held, per drill
+python scripts/heal_solve.py --simulate 40 --errors 0.1 0.2 0.3 --sightings    # healing on simulated CFOP solves
+python scripts/heal_solve.py runs/solves [--write]                             # heal saved solves
 .venv-synth/bin/python tools/synth/render_turns.py --out data/synth/turns_v1 --n 150   # animated solves with labels (~3 h)
 ```
 
 Live tools: `scripts/camera_probe.py` (lists cameras and the frame rate each really delivers),
 `record_session.py` (tagged clips), `record_drills.py` (prompted algorithms: real clips whose moves are known),
 `detect_cube.py` (overlay, `--model` for the learned detector), `scan_cube.py` (classical six-face scan),
-and the main app:
+and the apps:
 
 ```bash
-python scripts/cube_app.py --camera 0 --turn-model models/turn_v1.mlpackage        # scan, then SPACE: track turns
+python scripts/cube_timer.py --camera "Link 2C"      # the timer in the browser (http://127.0.0.1:8765/)
+python scripts/cube_timer.py --video clip.mp4 --no-browser --solves /tmp/solves   # a looping clip as camera
+python scripts/cube_app.py --camera "Link 2C"        # OpenCV app: scan, SPACE: track turns, SPACE: end; h past solves
 python scripts/cube_app.py --video data/raw/20261121/near_02.mp4 --save out.mp4 --no-window --no-sound
-python scripts/cube_app.py --video clip.mp4 --track --turn-model models/turn_v1.mlpackage --solves runs/solves
+python scripts/cube_app.py --video clip.mp4 --track --solves /tmp/solves   # clip solves are saved only with --solves
+python scripts/replay_solves.py [runs/solves] [--image out.png --at 5]     # past solves without the camera
 ```
 
 ## Architecture
@@ -90,16 +106,50 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   it): SCAN → DONE → SOLVE. SCAN: learned box → `detection/face_reader.py` (fits the 3x3 grid from the dark
   junctions inside a face; one face per frame) → `state/accumulator.py` (`ScanAccumulator`: names faces by
   centre colour, aligns repeated readings, solves all 4^6 face rotations from piece constraints, `infer_state`
-  on the best few, latches `done` when the margin and evidence are enough). `ui/overlay.py` draws the cube net,
-  the completion banner/flash/sound and the moves + TPS panel. SOLVE: `TurnTracking` runs the turn model and
-  the decoder per frame; leaving SOLVE gives a `SolveRecord`.
-- **Turn pipeline**: `moves/turn_model.py` (`TurnModel`: 160 px crop → `TurnEstimate`, YOLO11n backbone from
-  the detector) → `moves/decoder.py` (`TurnDecoder`: HMM over idle/9 layers, angle unwrapped over time →
-  `CameraTurn`) → `moves/view.py` (`SolverView` names them `R`, `M2`, ... for where the camera is) →
-  `analytics/solve.py` (`SolveRecord`, HTM/QTM/STM/ETM counts, TPS, pauses, `LiveTPS`).
-  `moves/simulate.py` makes realistic estimate streams for testing the decoder; `moves/metrics.py` aligns
-  decoded and true moves. Ground truth: `tools/synth/render_turns.py` (animated solves; read with
-  `data/turn_sequences.py`) and `scripts/record_drills.py`.
+  on the best few, latches `done` when the margin and evidence are enough). Live, `ui/live.py` (`LiveRunner`) runs camera, analysis and window on separate threads: showing
+  a 1080p window blocks ~18 ms, so a single loop halves 60 fps to 30. `ui/overlay.py` draws the cube net,
+  the completion banner/flash/sound and the moves + TPS panel. SOLVE: `TurnTracking` runs the move reader and
+  `moves/facing.py` (`FacingTracker`: colours on top, ~12 times a second) per frame. Ending SOLVE: the trace is read
+  again (`reader.read_trace`), the `SolveRecord` (with the hold at the first move) and its `SolveTrace`
+  (`analytics/trace.py`: per-frame probabilities, features, sightings; no images) are saved by
+  `analytics/history.py`, and `ui/healer.py` heals it in a spawned process (`moves/heal.py`). One scan is good for
+  one solve; n marks the last solve as not solved. REPLAY (h): `ui/replay.py` `HistoryScreen` (Pillow text,
+  `ui/cube3d.py` cube), all keys go to it until b/q.
+- **Timer app** (`docs/design/timer-app.md` is the contract: decisions, HTTP API, JSON, timer rules): `web/`
+  (static page, no build step, no libraries: `app.js` rail/timer/settings, `solve.js` solve page, `cube3d.js` canvas
+  cube built from `GET /api/cube`; `?mock` runs it on fake data via `mock.js`) served by `src/mlcube/web/server.py`
+  (standard library `ThreadingHTTPServer`: API, server-sent events, MJPEG, video with Range). `web/controller.py`
+  `TimerApp` (one `update` per frame, camera-free for tests) runs the timer (`web/timer.py`, pure rules), the scramble
+  (`analytics/scramble.py`, kociemba random-state), the start check (`web/check.py`, top face vs scramble) or scan,
+  `TurnTracking` + `FacingTracker` during the solve, `web/recorder.py` (1080p H.264 per attempt), saving, healing,
+  sessions and averages (`analytics/history.py` `Sessions`, `analytics/stats.py`), CFOP stages (`analytics/cfop.py`).
+  Healing runs only when asked on the solve page (Heal, Retry, Heal again, Stop: `POST /api/solves/<id>/heal`) through
+  `ui/healer.py` `HealQueue` (first asked first, one worker process; removing a solve kills its worker). A heal
+  that does not solve from the video tries the live reading; a Retry also tries `healer.RETRIES`.
+- **Turn pipeline** (`moves/reader.py` is what the app calls; `cube_app.py` uses the newest models by default):
+  `moves/turn_model.py` (`TurnModel`: 160 px crops of the current frame and 33 / 67 ms earlier, YOLO11n backbone; call it
+  in time order) → inner features → `moves/sequence.py` (small CTC network, 7 frames of context each way; two quick flicks
+  become a double) → `moves/tokens.py` (54 moves: one, two or three layers about an axis) → `moves/view.py` (`SolverView`:
+  notation for where the camera is) → `analytics/solve.py` (`SolveRecord`, HTM/QTM/STM/ETM, TPS, pauses, `LiveTPS`).
+  `AngleReader` is the older path (`moves/decoder.py`: HMM + fitted angles), faces and slices only, fails at speed: a
+  quarter turn can last 3 frames. `moves/forced.py` and `sequence.align_tokens` time known moves in a clip.
+  Ground truth: `scripts/record_drills.py`, and `tools/synth/render_turns.py` (read with `data/turn_sequences.py`).
+- **How the cube is held, and healing**: `moves/hold.py` (`Hold`: which scanned centre is up and towards the solver;
+  `Hold.orient(scanned)` gives the cube as held, the frame moves apply in; `Sighting`). The scan names faces by
+  colour, moves are named by where a layer is held: without the hold, moves cannot be applied to the scan.
+  `moves/heal.py` (`heal`): the most likely moves from the scan to solved; beam search both ways scored by the
+  trace's probabilities, sightings, CFOP stages, a move prior (`data/cfop.py`: integer cube, OLL/PLL tables,
+  simulated solves). Sightings are what make it work: the end state alone is ~65 bits, a 60-move solve's mistakes
+  cost more. The reader misses most of a real cross, so whole stages are offered from the cube itself
+  (`cfop.cross_solutions`, `cfop.pair_solutions`). The cross is judged at the first pause whose colours a cross
+  from the scramble shows (people also stop mid-cross); those colours leave a few cross states, offered whole however
+  little was heard (solvers turn the cube mid-cross); the cross colour is the centre opposite the one on top. Tilts and
+  looks (the cube turned to see a back slot and back) are ignored, mis-scrambles mended from inspection colours, D, B and
+  y missed far more often than other turns (the camera hardly sees them), and long silent gaps may hold whole stages
+  (`docs/design/healing-v2.md`, "v4", "v4.1"). Simulated solves miss like real ones with `fake_trace(hidden=HIDDEN)`.
+  A video with a short hole is filled from the live trace (`healer.patched`). A heal is
+  ~1-4 min and ~2 GB. `ui/healer.py` `better` decides when healed moves are kept (`record.healed`; `best_moves`).
+  `moves/orientation.py` (pose maths) is tested but not used.
 
 Planned (ROADMAP): `CubeObservation` per frame (everything before is perception). `SolveRecord` exists; analytics
 and replay depend only on it, so they are testable without vision.
@@ -109,8 +159,18 @@ and replay depend only on it, so they are testable without vision.
 - **Camera-aligned turn axes** (`moves/turns.py`, the contract between turn model, decoder and synthetic labels):
   axis 0/1/2 is the canonical pose's body axis nearest camera x (right) / y (down) / z (away), layer -1/0/+1
   along it, angles right-handed about +axis and wrapped to [-45°, 45°). Convert body-frame labels with
-  `to_camera_aligned`. Notation only appears in `SolverView`; the default `facing` view is a webcam on the
-  monitor looking at the solver (solver R = image left).
+  `to_camera_aligned`. Notation only appears in `SolverView`; the scripts default to `overhead`, this desk's
+  setup: the webcam looks down at the hands, solver at the image top, so it sees U and solver R = image left.
+- **Real turn labels**: `data/raw/<date>/<clip>.turns.json` (camera turns, labelled by eye and checked by sticker
+  tracking). `slow_turns_00` is the test clip: never train on it. Training with real clips of a still cube only
+  teaches "real camera = not turning"; always include real clips that do turn.
+- **Drill clips**: test clips are `TEST` in `scripts/cache_turn_features.py`: never train on them. Takes whose real number of
+  repeats differs from the sidecar are in `REPS`, takes done differently in `ALG`; "ends solved" does not prove it (some
+  drills are solved after 3), and 28 drills start scrambled. Voting the top face's colours through the known moves
+  (`scripts/evaluate_facing.py`) finds such label errors.
+- **Solves**: `runs/solves/solve_<stamp>.json` (`SolveRecord`, format 3: timer time, penalty, scramble, session;
+  older formats load) + `.npz` (`SolveTrace`) + `.mp4` (timer attempts), with `sessions.json` and `settings.json`.
+  Records without a session are the "Before timer" session (`history.LEGACY`).
 - **Facelets**: Kociemba layout, 54 chars, faces in `URFDLB` order (`mlcube/state/cube.py`); output of
   `infer_state` feeds `kociemba.solve()` directly. Moves are derived from 3D geometry, not hand tables, so all
   notation in `moves/notation.py` (wide, slices, rotations) works.
@@ -147,7 +207,7 @@ and replay depend only on it, so they are testable without vision.
 
 ## Hardware notes
 
-- Camera: use the **"Insta360 Virtual Camera"** entry (true 1080p60). The physical device entry opens but returns no
-  frames to OpenCV while Insta360 Link Controller holds it. Indices change when devices are plugged in; check with
-  `camera_probe.py`. Lock exposure, white balance and focus (`docs/PHASE0.md`).
+- Camera: open the **Insta360 Link 2C Pro** itself, `--camera "Link 2C"` (it offers 1080p60). The virtual camera
+  offers only 30 fps unless Link Controller is running. The physical device returns no frames to OpenCV while Insta360 Link Controller holds it.
+  OpenCV numbers cameras by device ID, so ffmpeg's indices can differ; names are safer. Lock exposure, white balance and focus (`docs/PHASE0.md`).
 - The first camera read after opening fails; capture code retries for up to 3 s.

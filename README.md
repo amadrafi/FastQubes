@@ -15,9 +15,9 @@ Models run on-device with **Apple Core ML** (target: MacBook Pro M2, Neural Engi
 | 0. Foundations | Clip recording, replayable evaluation, ML environment | Done |
 | 1. Learned detection + pose | Find the cube at any size and angle; Core ML models trained on synthetic data | Box detector done; pose net next |
 | 2. Face reconstruction | Free-form scan to a full legal state | Live app working on recorded clips |
-| 3. Turn tracking | Timestamped moves in standard notation, solved detection | Pipeline built; turn model synthetic-only |
-| 4. CFOP analytics | Cross / F2L / OLL / PLL split with times, TPS and pauses | TPS, move counts, pauses done |
-| 5. Replay viewer | Rewatch a solve on a digital cube with a stage timeline | Planned |
+| 3. Turn tracking | Timestamped moves in standard notation, solved detection | 79% of moves right on fast drills as read, 91% after healing with the colours seen; whole solves next |
+| 4. CFOP analytics | Cross / F2L / OLL / PLL split with times, TPS and pauses | TPS, move counts, pauses, CFOP stages done; browser timer with scrambles, inspection, sessions, averages |
+| 5. Replay viewer | Rewatch a solve on a digital cube with a stage timeline | In the browser timer: video, animated cube, moves as read vs healed, CFOP stages |
 | 6. Native app | SwiftUI + Core ML macOS app | Planned |
 
 A classical (no-ML) detector and guided scan exist as the baseline ([`docs/CLASSICAL.md`](docs/CLASSICAL.md)).
@@ -67,6 +67,18 @@ python scripts/camera_probe.py
 # 3. Run the tests
 pytest
 ```
+
+### The cube timer
+
+```bash
+python scripts/cube_timer.py --camera "Link 2C"    # opens http://127.0.0.1:8765/ in the browser
+```
+
+A csTimer-style timer: WCA random-state scrambles, hold space to start, any key to stop, optional
+15 s inspection with WCA penalties, sessions, +2 / DNF, best and ao5 / ao12 / ao50 / ao100. The
+camera checks the scramble, tracks every solve and records it at 1080p; click a solve to see the
+video next to the 3D cube, the moves and the CFOP stages, and press Heal there to correct its moves
+(a few minutes; Retry after a failed one, Stop to end it). Settings: gear button; keys: `?`.
 
 ### Record clips and measure a detector
 
