@@ -167,4 +167,19 @@ Large files (datasets, `.mlpackage`, `.pt` weights) are git-ignored. If you need
 
 ## License
 
-TBD.
+Copyright (C) 2026 amadrafi
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License, version 3, as published by the Free Software Foundation
+(`AGPL-3.0-only`, the full text is in [LICENSE](LICENSE)). It is distributed in the hope that it
+will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. Anyone who distributes the program, changed or not, or lets
+people use a changed version over a network, must offer them its complete source under the same
+license.
+
+Versions up to and including commit `734e343` (21 December 2026) were released under the MIT
+License; those versions stay available under it.
+
+The models are trained with [Ultralytics](https://github.com/ultralytics/ultralytics) (AGPL-3.0)
+and the solver uses [kociemba](https://github.com/muodov/kociemba) (GPL-2.0), each under its own
+license.
