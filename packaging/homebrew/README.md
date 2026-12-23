@@ -18,4 +18,6 @@ For each release, with `0.2.0` as the example:
    and tests it (`.github/workflows/release.yml`), and attaches it and `fastqubes.rb`.
 5. Copy that `fastqubes.rb` to `Casks/fastqubes.rb` in `homebrew-tap`, commit, push.
 
-Up to 0.2.0 it was a formula. `tap_migrations.json` in the tap moves people over on `brew update`.
+At first it was a formula. People who have that one are told by `brew update` what to run
+(`tap_migrations.json` in the tap); Homebrew does not switch them by itself, as they have not trusted
+the cask. In short: `brew uninstall --formula fastqubes`, then `brew install amadrafi/tap/fastqubes`.
