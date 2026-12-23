@@ -50,11 +50,14 @@ jobs:
       - name: Install # PyTorch without CUDA, which is gigabytes
         run: |
           uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python --torch-backend cpu -e ".[dev,solver,ml]"
-      - run: .venv/bin/pytest -rs --durations=10
+          uv pip install --python .venv/bin/python --torch-backend cpu -e ".[dev,solver,ml]" pytest-xdist
+      - run: .venv/bin/pytest -n auto -rs --durations=10
+        env:
+          OMP_NUM_THREADS: "1" # one test process per core
+          OPENBLAS_NUM_THREADS: "1"
 
-  # What the Linux job skips: healing in Rust (built for Apple silicon) and the Mac's voice. Small,
-  # because macOS runners can be scarce.
+  # What the Linux job skips: healing in Rust (built for Apple silicon), the Mac's voice and its
+  # video encoder. Small, because macOS runners can be scarce.
   mac:
     name: pytest (macOS only)
     runs-on: macos-15 # the oldest macOS the app runs on
@@ -75,4 +78,6 @@ jobs:
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           native/heal/build.sh
-      - run: .venv/bin/pytest -rs --durations=10 tests/test_fast.py tests/test_heal.py tests/test_voice.py
+      - run: >-
+          .venv/bin/pytest -rs --durations=10
+          tests/test_fast.py tests/test_heal.py tests/test_voice.py tests/test_web_recorder.py
