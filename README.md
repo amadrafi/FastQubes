@@ -8,13 +8,14 @@ The speedcubing timer that helps you get faster. Open source, runs locally, Mac 
 
 ```bash
 brew install amadrafi/tap/fastqubes
-fastqubes
 ```
 
-It needs a Mac with Apple silicon, macOS 15 or newer, a webcam and about 1.3 GB of space. The first
-`fastqubes` puts the app into `~/Applications` and opens it; from then on it is in Spotlight and the
-Dock. After a `brew upgrade`, run it once more. Everything stays on your Mac: no account, nothing is
-uploaded.
+It needs a Mac with Apple silicon, macOS 15 or newer, a webcam and about 1.3 GB of space. FastQubes is
+then in your Applications folder. `brew upgrade` updates it. Everything stays on your Mac: no account,
+nothing is uploaded.
+
+The app has no paid Apple certificate. macOS would refuse to open it as an app from the internet, so
+the installer takes that mark off this one app, after checking that it is the file released here.
 
 Put the webcam above the desk, tilted down at your hands; 60 frames a second is best. The camera, its
 position and how many videos to keep are in Settings.

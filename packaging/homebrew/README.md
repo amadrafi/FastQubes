@@ -1,12 +1,12 @@
 # Releasing the Mac app for Homebrew
 
-People install it with `brew install amadrafi/tap/fastqubes` and open it with `fastqubes`: a formula
-in the separate repository `amadrafi/homebrew-tap`, pointing at a prebuilt package (a "bottle") on
-this repository's release. The bottle holds the finished app as one closed archive. The `fastqubes`
-command puts it into `~/Applications`, where Homebrew itself may not write, and does so again after
-an upgrade. No Apple certificate is needed: what Homebrew fetches for a formula does not get the
-mark that makes macOS refuse apps from the internet. Without a bottle Homebrew would call it a
-build, and refuse when Apple's Command Line Tools are not the newest.
+People install it with `brew install amadrafi/tap/fastqubes`: a cask in the separate repository
+`amadrafi/homebrew-tap`, pointing at the finished app on this repository's release. Homebrew puts it
+into `/Applications`, replaces it on `brew upgrade` and removes it on `brew uninstall`; solves stay.
+
+The app is not notarized (that takes a paid Apple Developer account), and Homebrew marks what a cask
+fetches as from the internet, so macOS would refuse to open it. The cask takes that mark off, for
+this app only, after Homebrew has checked its SHA-256. With a notarized app that step can go.
 
 For each release, with `0.2.0` as the example:
 
@@ -14,8 +14,8 @@ For each release, with `0.2.0` as the example:
 2. `python scripts/package_models.py --version 2` makes `dist/fastqubes-models-2.zip`. The models
    are not in git, so the release carries them. Changed models get a new number.
 3. `gh release create v0.2.0 dist/fastqubes-models-2.zip --title "FastQubes 0.2.0"`
-4. `gh workflow run release.yml -f version=0.2.0 -f models=2` builds the app and the bottle on a clean
-   Mac (`.github/workflows/release.yml`), tests them, and attaches them and `fastqubes.rb`.
-5. Copy that `fastqubes.rb` to `Formula/fastqubes.rb` in `homebrew-tap`, commit, push.
+4. `gh workflow run release.yml -f version=0.2.0 -f models=2` builds the app on a clean Mac, installs
+   and tests it (`.github/workflows/release.yml`), and attaches it and `fastqubes.rb`.
+5. Copy that `fastqubes.rb` to `Casks/fastqubes.rb` in `homebrew-tap`, commit, push.
 
-To try it all here first: `packaging/macos/build_app.sh`, then `make_formula.py --local`.
+Up to 0.2.0 it was a formula. `tap_migrations.json` in the tap moves people over on `brew update`.

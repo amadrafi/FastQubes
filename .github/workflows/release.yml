@@ -1,5 +1,5 @@
-# Builds the Mac app of a release on a clean Mac, tries the Homebrew formula with it, and attaches
-# the app, the bottle and the formula to the release. Before and after: packaging/homebrew/README.md.
+# Builds the Mac app of a release on a clean Mac, tries the Homebrew cask with it, and attaches
+# the app and the cask to the release. Before and after: packaging/homebrew/README.md.
 name: Release
 
 on:
@@ -43,29 +43,19 @@ jobs:
           brew install uv
           gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "fastqubes-models-$MODELS.zip"
           packaging/macos/build_app.sh "$PWD/fastqubes-models-$MODELS.zip"
-      - name: Attach the app, which the formula fetches
+      - name: Attach the app, which the cask fetches
         run: gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" "dist/FastQubes-$VERSION.tar.xz" --clobber
-      - name: Make the formula and its bottle
+      - name: Install it as people do, and test it
         run: |
           brew tap-new amadrafi/tap --no-git
-          uv run --no-project --python 3.12 packaging/homebrew/make_formula.py --version "$VERSION" \
-            --app "dist/FastQubes-$VERSION.tar.xz" \
-            --out "$(brew --repository amadrafi/tap)/Formula/fastqubes.rb"
-          brew install --build-bottle amadrafi/tap/fastqubes
-          brew bottle --json --no-rebuild \
-            --root-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" \
-            amadrafi/tap/fastqubes
-          brew bottle --merge --write --no-commit ./*.bottle.json
-          # Homebrew asks for the file with one dash after the name, and writes it with two.
-          for f in fastqubes--*.bottle.tar.gz; do mv "$f" "${f/--/-}"; done
-          cp "$(brew --repository amadrafi/tap)/Formula/fastqubes.rb" .
-      - name: Install the bottle as people do, and test it
-        run: |
-          brew uninstall fastqubes
-          brew trust --tap amadrafi/tap # asked for a file; the full name is trusted when typed
-          brew install ./fastqubes-*.bottle.tar.gz
-          brew test amadrafi/tap/fastqubes
+          python3 packaging/homebrew/make_cask.py --version "$VERSION" --app "dist/FastQubes-$VERSION.tar.xz" \
+            --out "$(brew --repository amadrafi/tap)/Casks/fastqubes.rb"
+          cp "$(brew --repository amadrafi/tap)/Casks/fastqubes.rb" .
+          brew install --cask amadrafi/tap/fastqubes
+          codesign --verify --strict /Applications/FastQubes.app
+          if xattr -p com.apple.quarantine /Applications/FastQubes.app; then exit 1; fi
           fastqubes --help > /dev/null
-          codesign --verify --strict ~/Applications/FastQubes.app
-      - name: Attach the bottle and the formula
-        run: gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" fastqubes-*.bottle.tar.gz fastqubes.rb --clobber
+          brew uninstall --cask fastqubes
+          test ! -e /Applications/FastQubes.app
+      - name: Attach the cask
+        run: gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" fastqubes.rb --clobber
