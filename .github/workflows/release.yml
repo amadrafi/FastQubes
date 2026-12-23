@@ -31,7 +31,7 @@ jobs:
       - name: Check the versions
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$MODELS" =~ ^[0-9]+$ ]]
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: v${{ inputs.version }}
           persist-credentials: false
@@ -44,10 +44,8 @@ jobs:
           uv run --no-project --python 3.12 packaging/homebrew/make_formula.py --version "$VERSION" \
             --source source.tar.gz --models "fastqubes-models-$MODELS.zip" --models-version "$MODELS" \
             --out "$(brew --repository amadrafi/tap)/Formula/fastqubes.rb"
-      - name: Build and test
-        run: |
-          brew install --build-bottle amadrafi/tap/fastqubes
-          brew test amadrafi/tap/fastqubes
+      - name: Build
+        run: brew install --build-bottle amadrafi/tap/fastqubes
       - name: Make the bottle
         run: |
           brew bottle --json --no-rebuild \
@@ -57,5 +55,11 @@ jobs:
           # Homebrew asks for the file with one dash after the name, and writes it with two.
           for f in fastqubes--*.bottle.tar.gz; do mv "$f" "${f/--/-}"; done
           cp "$(brew --repository amadrafi/tap)/Formula/fastqubes.rb" .
+      - name: Install the bottle as people do, and test it
+        run: |
+          brew uninstall fastqubes
+          brew install ./fastqubes-*.bottle.tar.gz
+          brew test amadrafi/tap/fastqubes
+          fastqubes --help > /dev/null
       - name: Attach to the release
         run: gh release upload "v$VERSION" fastqubes-*.bottle.tar.gz fastqubes.rb --clobber
