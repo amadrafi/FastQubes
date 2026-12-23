@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FastQubes</title>
+  <link rel="stylesheet" href="loading.css">
+  <script src="loading.js" defer></script>
+</head>
+<body>
+  <main id="starting">
+    <div class="face" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <h1>Starting FastQubes</h1>
+    <p id="slow" hidden>The first start takes about half a minute: your Mac prepares the models.</p>
+  </main>
+  <main id="stopped" hidden>
+    <h1>The timer stopped</h1>
+    <p>Your saved solves are safe.</p>
+    <pre id="why"></pre>
+    <p class="actions"><a class="primary" href="fastqubes:restart">Start again</a><a href="fastqubes:log">Show the log</a></p>
+  </main>
+</body>
+</html>

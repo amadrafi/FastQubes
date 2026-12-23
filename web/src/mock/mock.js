@@ -1,15 +1,14 @@
 // ?mock: the whole API faked in the browser, so the page can be built and tried without the
 // Python server. Timer rules as in docs/design/timer-app.md; solves are real recorded solves
-// (web/mock-solves.json, made from runs/solves) with made-up times, sessions and penalties.
+// (solves.json here, made from runs/solves) with made-up times, sessions and penalties.
 // ?mock&video=<url> gives the newest solve that video, to try the video sync. ?mock&old sends the
 // healing queue as servers before progress did (no `progress`, no `queued`).
 
-import { CubeModel } from './cube3d.js';
+import { CubeModel } from '../cube3d';
+import CUBE from './cube.json';
+import TEMPLATES from './solves.json';
 
 const realFetch = window.fetch.bind(window);
-const here = (name) => new URL(name, import.meta.url);
-const CUBE = await realFetch(here('mock-cube.json')).then((r) => r.json());
-const TEMPLATES = await realFetch(here('mock-solves.json')).then((r) => r.json());
 const model = new CubeModel(CUBE);
 const SOLVED = 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB';
 const params = new URLSearchParams(location.search);

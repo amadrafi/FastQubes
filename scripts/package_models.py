@@ -1,10 +1,10 @@
-"""The zip of models that Homebrew installs with the app (``packaging/homebrew/fastqubes.rb``).
+"""The zip of models that the Mac app is built with (``packaging/macos/build_app.sh``).
 
     python scripts/package_models.py --version 1      # -> dist/fastqubes-models-1.zip
 
 Only what the app reads goes in: the detector and turn packages, and the sequence model's weights
-and network shape, without its training record. The same models give the same bytes, so the same
-SHA-256, which goes into the formula. Changed models get a new version.
+as a ``.npz``, which needs no PyTorch. The same models give the same bytes, so the same
+SHA-256. Changed models get a new version.
 """
 
 import argparse
@@ -14,8 +14,7 @@ import json
 import zipfile
 from pathlib import Path
 
-import torch
-
+from mlcube.moves.sequence import save_weights
 from mlcube.web.paths import MODELS, REPO
 
 DETECTOR, TURN, SEQUENCE = "cube_det_v3", "turn_v6", "seq_v4"
@@ -28,11 +27,9 @@ def files() -> dict[str, bytes]:
         package = MODELS / f"{name}.mlpackage"
         for f in sorted(p for p in package.rglob("*") if p.is_file() and p.name != ".DS_Store"):
             out[str(f.relative_to(MODELS))] = f.read_bytes()
-    full = torch.load(MODELS / f"{SEQUENCE}.pt", map_location="cpu", weights_only=True)
-    kept = {k: full[k] for k in ("config", "state_dict", "state_dicts") if k in full}
     buffer = io.BytesIO()
-    torch.save(kept, buffer)
-    out[f"{SEQUENCE}.pt"] = buffer.getvalue()
+    save_weights(MODELS / f"{SEQUENCE}.pt", buffer)
+    out[f"{SEQUENCE}.npz"] = buffer.getvalue()
     out[f"{SEQUENCE}.json"] = json.dumps({"approved": True}).encode()  # healer.approved_sequence
     return out
 

@@ -3,7 +3,8 @@
 Python runs the camera, the models, the timer's rules, saving and healing, and serves the page at
 http://127.0.0.1:8765/ (opened in the default browser). Contract: docs/design/timer-app.md.
 
-    fastqubes                                       # installed with Homebrew
+    fastqubes                                       # installed with Homebrew: opens the Mac app,
+                                                    # which runs this inside it (--app)
     python scripts/cube_timer.py --camera "Link 2C"  # from a checkout
     python scripts/cube_timer.py --video data/raw/20261216/drill_oll_h_00.mp4 --no-browser \\
         --solves /tmp/solves          # a clip, looping in real time, instead of the camera
@@ -33,6 +34,7 @@ queue for the next start.
 import argparse
 import errno
 import logging
+import os
 import platform
 import signal
 import statistics
@@ -42,6 +44,7 @@ import time
 import webbrowser
 from pathlib import Path
 
+from mlcube.analytics.transfer import import_solves, too_many_videos
 from mlcube.capture.webcam import CameraSwitch, camera_arg
 from mlcube.detection.face_reader import FaceReader
 from mlcube.detection.learned import LearnedCubeDetector
@@ -136,6 +139,27 @@ def _interrupt(*_) -> None:
     raise KeyboardInterrupt
 
 
+def _end_with_app() -> None:
+    """Ends the timer as Ctrl+C does when the app is gone, however it went: its end of our input
+    is closed then."""
+    while sys.stdin.buffer.read(4096):
+        pass
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+def _import(source: Path, target: Path) -> None:
+    try:
+        got = import_solves(source, target)
+    except ValueError as err:
+        raise SystemExit(str(err)) from err
+    print(f"{got['added']} solves copied ({got['videos']} with a video), {got['already']} were "
+          f"there already, {got['unreadable']} could not be read; in {target}")  # fmt: skip
+    settings = SettingsStore(target / "settings.json")
+    if too_many_videos(got, target, settings.values["video_gb"]):
+        settings.update({"video_gb": 0})
+        print("All solve videos are kept from now on (Settings, Solve videos to keep).")
+
+
 def _check_mac() -> None:
     """The models need Core ML on Apple silicon: say so instead of failing somewhere later."""
     release = platform.mac_ver()[0]
@@ -169,7 +193,14 @@ def main() -> None:
     parser.add_argument("--no-record", action="store_true", help="no videos of the solves")
     parser.add_argument("--voice", help="voice for the 8 and 12 s alerts (default: best installed)")
     parser.add_argument("--seconds", type=float, help="stop after this long (tests)")
+    parser.add_argument("--import-solves", type=Path, metavar="FOLDER",
+                        help="copy the solves of a folder into --solves, then end")  # fmt: skip
+    parser.add_argument("--app", action="store_true",
+                        help="run by the Mac app (native/app): any free port, told on a line "
+                        "'page <address>'; ends when its input is closed")  # fmt: skip
     args = parser.parse_args()
+    if args.import_solves:
+        return _import(args.import_solves, args.solves)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     logging.getLogger("coremltools").setLevel(logging.ERROR)  # "torch ... has not been tested"
     _check_mac()
@@ -210,7 +241,8 @@ def main() -> None:
     app.source = lambda: {"dropped": live.dropped}
     app.camera = camera
     try:
-        server = TimerServer(app, WEB, args.port, voice=Voice(want=args.voice).start()).start()
+        port = 0 if args.app else args.port
+        server = TimerServer(app, WEB, port, voice=Voice(want=args.voice).start()).start()
     except OSError as err:
         if err.errno != errno.EADDRINUSE:
             raise
@@ -220,7 +252,10 @@ def main() -> None:
         ) from err
     live.start()
     print(f"Cube timer at {server.url} ({name}, {fps:.0f} fps); solves in {args.solves}")
-    if not args.no_browser:
+    if args.app:
+        print(f"page {server.url}", flush=True)
+        threading.Thread(target=_end_with_app, daemon=True, name="app").start()
+    elif not args.no_browser:
         threading.Timer(0.5, webbrowser.open, (server.url,)).start()
     t0 = time.monotonic()
     try:
@@ -235,9 +270,10 @@ def main() -> None:
             camera.stop()
         live.stop()
         report(app, live, time.monotonic() - t0)
+        patience = 2.0 if args.app else 30.0  # quitting an app takes no half minute
         if app.queue is not None and app.queue.snapshot()["current"]:
-            print("Waiting for the healing stage under way (up to 30 s) ...")
-        app.close()
+            print(f"Waiting for the healing stage under way (up to {patience:.0f} s) ...")
+        app.close(patience)
         server.stop()
 
 

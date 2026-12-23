@@ -7,7 +7,7 @@
 
 // Western scheme, named as the scan names faces (U white, R red, F green, D yellow, L orange,
 // B blue); tuned for a dark page rather than the pure colours the model carries.
-export const PALETTE = {
+export const PALETTE: Record<string, string> = {
   U: '#ecebe6',
   R: '#d8433d',
   F: '#2b9e5f',
@@ -16,11 +16,31 @@ export const PALETTE = {
   B: '#2d66c9',
 };
 
+type Vec = number[];
+type Mat = number[];
+
+export interface CubeJson {
+  faces?: string;
+  colours?: Record<string, string>;
+  positions: Vec[];
+  normals: Vec[];
+  moves: Record<string, { axis: Vec; layers: number[]; perm: number[] }>;
+}
+
+export interface Turn {
+  base: string;
+  turns: number; // clockwise quarter turns
+}
+
 const MOVE_RE = /^([RLUDFB]w|[RLUDFBrludfbMESxyz])(2'?|')?$/;
 
 export class CubeModel {
-  constructor(json) {
-    this.faces = json.faces || 'URFDLB';
+  colours: Record<string, string>;
+  positions: Vec[];
+  normals: Vec[];
+  moves: CubeJson['moves'];
+
+  constructor(json: CubeJson) {
     this.colours = json.colours || {};
     this.positions = json.positions;
     this.normals = json.normals;
@@ -28,7 +48,7 @@ export class CubeModel {
   }
 
   // "R'" -> {base: "R", turns: 3}; null for anything the model does not know.
-  parse(text) {
+  parse(text: string | null | undefined): Turn | null {
     const m = MOVE_RE.exec(String(text).trim());
     if (!m) return null;
     let base = m[1];
@@ -38,7 +58,7 @@ export class CubeModel {
     return { base, turns };
   }
 
-  apply(state, text) {
+  apply(state: string, text: string | Turn | null): string {
     const mv = typeof text === 'string' ? this.parse(text) : text;
     if (!mv) return state;
     const perm = this.moves[mv.base].perm;
@@ -52,22 +72,22 @@ export class CubeModel {
   }
 
   // states[k]: the cube after the first k moves.
-  states(start, moves) {
+  states(start: string, moves: (string | Turn | null)[]): string[] {
     const out = [start];
     for (const m of moves) out.push(this.apply(out[out.length - 1], m));
     return out;
   }
 
-  colour(letter) {
+  colour(letter: string): string {
     return PALETTE[letter] || this.colours[letter] || '#555';
   }
 }
 
 // ---- small vector helpers -------------------------------------------------------------------
 
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-function mul(m, v) {
+function mul(m: Mat, v: Vec): Vec {
   return [
     m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
     m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
@@ -75,8 +95,8 @@ function mul(m, v) {
   ];
 }
 
-function matmul(a, b) {
-  const o = new Array(9);
+function matmul(a: Mat, b: Mat): Mat {
+  const o: Mat = new Array(9);
   for (let r = 0; r < 3; r++)
     for (let c = 0; c < 3; c++)
       o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
@@ -84,7 +104,7 @@ function matmul(a, b) {
 }
 
 // Right-handed rotation by `angle` radians about the unit vector k (Rodrigues).
-function rotation(k, angle) {
+function rotation(k: Vec, angle: number): Mat {
   const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
   const [x, y, z] = k;
   return [
@@ -97,13 +117,13 @@ function rotation(k, angle) {
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
-function tangents(n) {
+function tangents(n: Vec): [Vec, Vec] {
   if (n[0]) return [[0, 1, 0], [0, 0, 1]];
   if (n[1]) return [[1, 0, 0], [0, 0, 1]];
   return [[1, 0, 0], [0, 1, 0]];
 }
 
-function shadeHex(hex, k) {
+function shadeHex(hex: string, k: number): string {
   const v = parseInt(hex.slice(1), 16);
   const r = Math.min(255, Math.round(((v >> 16) & 255) * k));
   const g = Math.min(255, Math.round(((v >> 8) & 255) * k));
@@ -126,38 +146,37 @@ const LIGHT = (() => {
 // Seen from the solver's side: U on top, F front-left, R front-right.
 export const DEFAULT_VIEW = { yaw: -0.62, pitch: 0.5 };
 
+export const SOLVED = 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB';
+
+interface Cubie {
+  c: Vec;
+  stickers: { i: number; n: Vec }[];
+}
+
 export class Cube3D {
-  constructor(canvas, model) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
-    this.model = model;
-    this.state = model ? 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB' : null;
-    this.turn = null; // {base, turns, fraction}
-    this.view = { ...DEFAULT_VIEW };
-    this.dpr = 1;
-    this.cubies = [];
+  private ctx: CanvasRenderingContext2D;
+  private state = SOLVED;
+  private turn: (Turn & { fraction: number }) | null = null; // the move under way
+  private view = { ...DEFAULT_VIEW };
+  private cubies: Cubie[] = [];
+  private resize: ResizeObserver;
+  private gone = new AbortController();
+
+  constructor(private canvas: HTMLCanvasElement, private model: CubeModel) {
+    this.ctx = canvas.getContext('2d')!;
     for (let x = -1; x <= 1; x++)
       for (let y = -1; y <= 1; y++)
         for (let z = -1; z <= 1; z++) if (x || y || z) this.cubies.push({ c: [x, y, z], stickers: [] });
-    this._index = new Map(this.cubies.map((q) => [q.c.join(','), q]));
-    if (model) this.setModel(model);
-    this._bindDrag();
-    this._resize = new ResizeObserver(() => this.draw());
-    this._resize.observe(canvas);
+    const index = new Map(this.cubies.map((q) => [q.c.join(','), q]));
+    model.positions.forEach((p, i) => index.get(p.join(','))?.stickers.push({ i, n: model.normals[i] }));
+    this.bindDrag();
+    this.resize = new ResizeObserver(() => this.draw());
+    this.resize.observe(canvas);
   }
 
-  setModel(model) {
-    this.model = model;
-    for (const q of this.cubies) q.stickers = [];
-    model.positions.forEach((p, i) => {
-      const q = this._index.get(p.join(','));
-      if (q) q.stickers.push({ i, n: model.normals[i] });
-    });
-  }
-
-  setState(state, turn = null) {
+  setState(state: string, turn: (Turn & { fraction: number }) | null = null) {
     this.state = state;
-    this.turn = turn; // {base, turns, fraction} or null
+    this.turn = turn;
     this.draw();
   }
 
@@ -167,18 +186,20 @@ export class Cube3D {
   }
 
   destroy() {
-    this._resize.disconnect();
+    this.resize.disconnect();
+    this.gone.abort();
   }
 
-  _bindDrag() {
+  private bindDrag() {
     const cv = this.canvas;
-    let last = null;
+    const { signal } = this.gone;
+    let last: [number, number] | null = null;
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       last = [e.clientX, e.clientY];
       cv.setPointerCapture(e.pointerId);
       cv.classList.add('dragging');
-    });
+    }, { signal });
     cv.addEventListener('pointermove', (e) => {
       if (!last) return;
       const dx = e.clientX - last[0], dy = e.clientY - last[1];
@@ -186,19 +207,18 @@ export class Cube3D {
       this.view.yaw += dx * 0.01;
       this.view.pitch = Math.max(-1.45, Math.min(1.45, this.view.pitch + dy * 0.01));
       this.draw();
-    });
+    }, { signal });
     const end = () => {
       last = null;
       cv.classList.remove('dragging');
     };
-    cv.addEventListener('pointerup', end);
-    cv.addEventListener('pointercancel', end);
-    cv.addEventListener('dblclick', () => this.resetView());
+    cv.addEventListener('pointerup', end, { signal });
+    cv.addEventListener('pointercancel', end, { signal });
+    cv.addEventListener('dblclick', () => this.resetView(), { signal });
   }
 
   draw() {
     const cv = this.canvas, ctx = this.ctx;
-    if (!this.model || !this.state) return;
     const w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return;
     const dpr = window.devicePixelRatio || 1;
@@ -213,13 +233,13 @@ export class Cube3D {
     const r = 2.62; // radius of the sphere around the cube, also mid-turn
     const f = (Math.min(w, h) / 2) * 0.9 * Math.sqrt(EYE * EYE - r * r) / r;
     const cx = w / 2, cy = h / 2;
-    const project = (p) => {
+    const project = (p: Vec): Vec => {
       const d = EYE - p[2];
       return [cx + (f * p[0]) / d, cy - (f * p[1]) / d];
     };
 
     // The turning layers and their rotation, if a move is under way.
-    let axis = null, layers = null, spin = IDENTITY;
+    let axis: Vec | null = null, layers: number[] = [], spin = IDENTITY;
     if (this.turn) {
       const mv = this.model.moves[this.turn.base];
       if (mv) {
@@ -229,34 +249,34 @@ export class Cube3D {
         spin = rotation(axis, quarter * (Math.PI / 2) * this.turn.fraction);
       }
     }
-    const turning = (c) => axis && layers.includes(dot(c, axis));
+    const turning = (c: Vec) => axis && layers.includes(dot(c, axis));
     const turned = matmul(view, spin);
 
     // Painter's order: slabs across the turning axis far to near (each stays inside its slab
     // while it turns), then pieces in a slab far to near; faces of a piece are culled.
     const eyeBody = mul([view[0], view[3], view[6], view[1], view[4], view[7], view[2], view[5], view[8]], [0, 0, EYE]);
-    const groups = new Map();
+    const groups = new Map<number, Cubie[]>();
     for (const q of this.cubies) {
       const key = axis ? dot(q.c, axis) : 0;
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(q);
+      groups.get(key)!.push(q);
     }
     const eAxis = axis ? dot(eyeBody, axis) : 0;
     const order = [...groups.keys()].sort((a, b) => Math.abs(b - eAxis) - Math.abs(a - eAxis));
 
     for (const key of order) {
-      const items = groups.get(key).map((q) => {
+      const items = groups.get(key)!.map((q) => {
         const m = turning(q.c) ? turned : view;
         const centre = mul(m, q.c);
         const dx = centre[0], dy = centre[1], dz = centre[2] - EYE;
         return { q, m, centre, dist: dx * dx + dy * dy + dz * dz };
       });
       items.sort((a, b) => b.dist - a.dist);
-      for (const it of items) this._drawCubie(it, project);
+      for (const it of items) this.drawCubie(it, project);
     }
   }
 
-  _drawCubie({ q, m, centre }, project) {
+  private drawCubie({ q, m, centre }: { q: Cubie; m: Mat; centre: Vec }, project: (p: Vec) => Vec) {
     const ctx = this.ctx;
     for (const n of DIRS) {
       const nv = mul(m, n);
@@ -266,15 +286,15 @@ export class Cube3D {
       const light = 0.55 + 0.45 * Math.max(0, dot(nv, LIGHT));
       const [u, v] = tangents(n);
       const uv = mul(m, u), vv = mul(m, v);
-      const corner = (a, b, s) => project([
+      const corner = (a: number, b: number, s: number) => project([
         fc[0] + (uv[0] * a + vv[0] * b) * s,
         fc[1] + (uv[1] * a + vv[1] * b) * s,
         fc[2] + (uv[2] * a + vv[2] * b) * s,
       ]);
       const quad = [corner(-1, -1, HALF), corner(1, -1, HALF), corner(1, 1, HALF), corner(-1, 1, HALF)];
       ctx.beginPath();
-      ctx.moveTo(...quad[0]);
-      for (let k = 1; k < 4; k++) ctx.lineTo(...quad[k]);
+      ctx.moveTo(quad[0][0], quad[0][1]);
+      for (let k = 1; k < 4; k++) ctx.lineTo(quad[k][0], quad[k][1]);
       ctx.closePath();
       ctx.fillStyle = shadeHex('#161616', light);
       ctx.fill();
@@ -293,12 +313,12 @@ export class Cube3D {
   }
 }
 
-function lerp(a, b, t) {
+function lerp(a: Vec, b: Vec, t: number): [number, number] {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
 // A projected quad with each corner rounded by a quadratic curve.
-function roundedQuad(ctx, p, r) {
+function roundedQuad(ctx: CanvasRenderingContext2D, p: Vec[], r: number) {
   ctx.beginPath();
   ctx.moveTo(...lerp(p[0], p[1], r));
   for (let k = 1; k <= 4; k++) {

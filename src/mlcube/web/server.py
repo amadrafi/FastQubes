@@ -56,7 +56,8 @@ VOLATILE = {"timer": ("elapsed", "inspection"), "live": ("fps", "ms", "tps")}
 # them. The stage's own fraction and text come from the worker a few times a second at most.
 QUEUE_VOLATILE = {"progress": ("elapsed", "left", "overall"), "queued": ("wait",)}
 PLACEHOLDER = b"""<!doctype html><meta charset="utf-8"><title>Cube timer</title>
-<p>The page (web/index.html) is not there yet. The API is at <a href="/api/state">/api/state</a>.
+<p>The page is not built yet: npm install and npm run build in web/.
+The API is at <a href="/api/state">/api/state</a>.
 """
 
 
@@ -220,6 +221,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/sessions":
             sid = app.create_session(_field(body, "name"))
             self._json({"id": sid, **app.list_sessions()})
+        elif path == "/api/import":
+            self._json(app.import_solves(_field(body, "folder")))
         elif m := re.fullmatch(r"/api/sessions/([\w.-]+)", path):
             app.change_session(m[1], body)
             self._json(app.list_sessions())

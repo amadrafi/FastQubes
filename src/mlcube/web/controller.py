@@ -44,6 +44,7 @@ import numpy as np
 
 from mlcube.analytics.history import LEGACY, Entry, Sessions, SolveHistory
 from mlcube.analytics.solve import PENALTIES, SolveRecord, move_count
+from mlcube.analytics.transfer import import_solves, too_many_videos
 from mlcube.moves.view import SolverView
 from mlcube.state.cube import FACES
 from mlcube.state.inference import CORNER_FACELETS, EDGE_FACELETS
@@ -711,6 +712,18 @@ class TimerApp:
         if self.queue is not None:
             with self._heal_lock:
                 self.queue.remove(path.stem)
+
+    def import_solves(self, folder: str) -> dict:
+        """Copies in the solves of another folder that are not here (``analytics.transfer``).
+        When its videos do not fit in ``video_gb``, all are kept from now on (``kept_all``):
+        else the next solve would delete them."""
+        with self._files:
+            got = import_solves(folder, self.folder)
+        got["kept_all"] = too_many_videos(got, self.folder, self.get_settings()["video_gb"])
+        if got["kept_all"]:
+            self.set_settings({"video_gb": 0})
+        self._sessions_changed()
+        return got
 
     def _sessions_changed(self) -> None:
         current = self.sessions.current

@@ -1,0 +1,167 @@
+// What the server sends (docs/design/timer-app.md, "HTTP API").
+
+export type Phase = 'idle' | 'scanning' | 'inspecting' | 'holding' | 'ready' | 'running' | 'stopped';
+export type Penalty = '' | '+2' | 'DNF';
+export type Seconds = number | 'DNF' | null | undefined;
+export type HealStatus = 'queued' | 'reading' | 'healing' | 'verified' | 'unsure' | 'failed';
+export type Step = 'reading' | 'healing' | 'verifying';
+
+export interface Progress {
+  stage: Step;
+  step: Step;
+  stages?: Step[];
+  fraction: number;
+  overall: number;
+  text: string;
+  elapsed: number;
+  left: number;
+}
+
+export interface Queue {
+  length: number;
+  current: string | null;
+  stage: Step | null;
+  paused: boolean;
+  progress?: Progress | null;
+  queued?: { id: string; position: number; wait: number }[];
+}
+
+export interface Settings {
+  inspection: boolean;
+  hold_time: number;
+  start_mode: 'scramble' | 'scan';
+  solve_display: 'camera' | 'timer' | 'small_camera';
+  camera: string | null;
+  view: string;
+  video_gb: number;
+}
+
+export interface StartCheck {
+  mode?: 'scramble' | 'scan';
+  status?: 'waiting' | 'ok' | 'mismatch' | 'scanning' | 'unchecked';
+  note?: string;
+  scan?: { facelets?: (string | null)[]; faces?: Record<string, number>; message?: string } | null;
+}
+
+export interface Snapshot {
+  phase: Phase;
+  timer: {
+    elapsed?: number;
+    inspection?: number | null;
+    inspection_penalty?: Penalty;
+    result?: { time: number; penalty: Penalty } | null;
+  };
+  scramble: { text?: string; state?: string; can_prev?: boolean };
+  check: StartCheck;
+  live: {
+    moves?: string[];
+    tps?: number;
+    up?: string | null;
+    front?: string | null;
+    fps?: number;
+    camera?: string;
+    camera_error?: string | null;
+  };
+  last_solve?: string | null;
+  healing?: string[];
+  queue?: Queue | null;
+  settings?: Partial<Settings>;
+  session?: string;
+  errors?: string[];
+}
+
+export interface Summary {
+  id: string;
+  when: string;
+  time: number | null;
+  penalty: Penalty;
+  moves: number;
+  tps: number | null;
+  solved: boolean | null;
+  healed: boolean;
+  healing: boolean;
+  status: HealStatus | null;
+  video: boolean;
+}
+
+export type Stats = { count?: number } & Partial<
+  Record<
+    | 'best' | 'worst' | 'mean' | 'ao5' | 'ao12' | 'ao50' | 'ao100'
+    | 'best_ao5' | 'best_ao12' | 'best_ao50' | 'best_ao100',
+    Seconds
+  >
+>;
+
+export interface Session {
+  id: string;
+  name: string;
+  count?: number;
+}
+
+export interface TimedMove {
+  move: string;
+  start: number;
+  end: number;
+}
+
+export interface Change {
+  kind: 'kept' | 'changed' | 'added' | 'removed';
+  move: string | null;
+  heard: string | null;
+}
+
+export interface Stage {
+  name: string;
+  start: number;
+  end: number;
+  moves: number;
+  tps: number | null;
+  recognition: number;
+  range?: [number, number];
+}
+
+export interface Healing {
+  status?: HealStatus;
+  note?: string;
+  source?: string;
+  models?: string;
+  retried?: boolean;
+  read_error?: string;
+  verification?: Record<string, unknown> | null;
+}
+
+export interface Detail extends Omit<Summary, 'video' | 'moves'> {
+  record?: {
+    start?: number | null;
+    end?: number | null;
+    scramble?: string;
+    inspection?: number | null;
+    start_check?: StartCheck | null;
+    healing?: Healing | null;
+  };
+  held_state?: string | null;
+  moves: TimedMove[];
+  read?: TimedMove[] | null;
+  changes?: Change[] | null;
+  outcome?: { solved?: boolean | null; out_of_place?: number };
+  stages?: Stage[] | null;
+  stats?: {
+    stm?: number; etm?: number; htm?: number; qtm?: number;
+    tps?: number; solve_tps?: number; execution_tps?: number;
+    move_time?: number; pauses?: unknown[]; pause_time?: number; longest_pause?: number;
+  };
+  video?: string | null;
+  video_offset?: number;
+  scramble?: string;
+  start_check?: StartCheck | null;
+  can_heal?: boolean;
+  heal_why_not?: string | null;
+  heal_stale?: boolean;
+}
+
+declare global {
+  interface Window {
+    MLCUBE_MOCK?: { camera: string }; // set by ?mock (mock/mock.js)
+    FASTQUBES_APP?: boolean; // the page is in the Mac app (native/app)
+  }
+}

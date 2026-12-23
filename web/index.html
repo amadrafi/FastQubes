@@ -3,63 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cube timer</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <title>FastQubes</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23141413'/%3E%3Crect x='2.5' y='2.5' width='3' height='3' rx='.6' fill='%23ecebe6'/%3E%3Crect x='6.5' y='2.5' width='3' height='3' rx='.6' fill='%23d8433d'/%3E%3Crect x='10.5' y='2.5' width='3' height='3' rx='.6' fill='%232b9e5f'/%3E%3Crect x='2.5' y='6.5' width='3' height='3' rx='.6' fill='%23e8c53a'/%3E%3Crect x='6.5' y='6.5' width='3' height='3' rx='.6' fill='%23ecebe6'/%3E%3Crect x='10.5' y='6.5' width='3' height='3' rx='.6' fill='%23ea7826'/%3E%3Crect x='2.5' y='10.5' width='3' height='3' rx='.6' fill='%232d66c9'/%3E%3Crect x='6.5' y='10.5' width='3' height='3' rx='.6' fill='%232b9e5f'/%3E%3Crect x='10.5' y='10.5' width='3' height='3' rx='.6' fill='%23d8433d'/%3E%3C/svg%3E">
-  <script type="module" src="/static/app.js"></script>
 </head>
 <body data-view="timer" data-phase="idle" data-display="camera">
-  <div id="app">
-    <aside id="rail" class="rail">
-      <div id="rail-top" class="rail-top">
-        <button id="session-btn" class="session-btn" aria-haspopup="menu" aria-expanded="false" title="Sessions">
-          <span id="session-name" class="session-name">Session</span>
-        </button>
-        <button id="keys-btn" class="btn icon-only ghost" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"></button>
-        <button id="settings-btn" class="btn icon-only ghost" title="Settings (,)" aria-label="Settings"></button>
-      </div>
-      <section id="stats" class="stats" aria-label="Statistics"></section>
-      <ol id="solves" class="solves" aria-label="Solves, newest first"></ol>
-      <div id="queue-note" class="queue-note" aria-live="polite" hidden></div>
-    </aside>
-
-    <main id="main" class="main">
-      <section id="timer-view" class="timer-view">
-        <header class="scramble-bar">
-          <button id="scr-prev" class="btn icon-only ghost" title="Previous scramble (←)" aria-label="Previous scramble"></button>
-          <div id="scramble" class="scramble" aria-live="polite"></div>
-          <button id="scr-next" class="btn icon-only ghost" title="Next scramble (→)" aria-label="Next scramble"></button>
-        </header>
-
-        <button id="cancel-btn" class="btn cancel-btn" title="Cancel (Esc)">Cancel <kbd>Esc</kbd></button>
-
-        <div id="timer-area" class="timer-area">
-          <div id="timer" class="timer" aria-live="off">0.00</div>
-          <div id="timer-sub" class="timer-sub"></div>
-          <div id="last-actions" class="last-actions" hidden></div>
-        </div>
-
-        <div id="camera-card" class="card camera-card">
-          <img id="camera" alt="Live camera">
-          <span id="camera-badge" class="camera-badge"></span>
-          <div id="camera-off" class="camera-off" role="status">Camera not available. Trying again…</div>
-        </div>
-
-        <div id="check-card" class="card check-card" aria-live="polite"></div>
-
-        <div id="net-card" class="card net-card" title="The scrambled cube, white top and green front">
-          <svg id="net" class="net" role="img" aria-label="Scrambled cube"></svg>
-        </div>
-
-        <div id="live-strip" class="live-strip">
-          <div id="live-moves" class="live-moves"></div>
-          <div class="live-side"><span id="live-count" class="live-count"></span><span id="live-tps" class="live-tps"></span></div>
-        </div>
-      </section>
-
-      <section id="solve-view" class="solve-view" hidden></section>
-    </main>
-  </div>
-  <div id="conn" class="conn" hidden>Reconnecting to the timer…</div>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

@@ -110,12 +110,13 @@ def read_with(trace_models: str, reading: str) -> bool:
 
 
 def approved_sequence(models: Path, baseline: str = "seq_v4") -> Path | None:
-    """The sequence model the app reads with: the newest ``seq_v<k>.pt`` whose ``.json`` says
-    ``scripts/self_train.py`` approved it, else ``baseline``; None if neither is there."""
+    """The sequence model the app reads with: the newest ``seq_v<k>`` whose ``.json`` says
+    ``scripts/self_train.py`` approved it, else ``baseline``; None if neither is there. Its
+    ``.npz`` goes before its ``.pt``: it needs no PyTorch (``sequence.save_weights``)."""
     best: tuple[int, Path] | None = None
-    for pt in models.glob("seq_v*.pt"):
-        m = re.fullmatch(r"seq_v(\d+)", pt.stem)
-        about = pt.with_suffix(".json")
+    for path in [*models.glob("seq_v*.npz"), *models.glob("seq_v*.pt")]:
+        m = re.fullmatch(r"seq_v(\d+)", path.stem)
+        about = path.with_suffix(".json")
         if not m or not about.is_file():
             continue
         try:
@@ -123,11 +124,11 @@ def approved_sequence(models: Path, baseline: str = "seq_v4") -> Path | None:
         except (OSError, ValueError, AttributeError):
             continue
         if approved and (best is None or int(m[1]) > best[0]):
-            best = (int(m[1]), pt)
+            best = (int(m[1]), path)
     if best is not None:
         return best[1]
-    fallback = models / f"{baseline}.pt"
-    return fallback if fallback.is_file() else None
+    ours = (models / f"{baseline}{end}" for end in (".npz", ".pt"))
+    return next((p for p in ours if p.is_file()), None)
 
 
 # ---- one solve -------------------------------------------------------------------------------

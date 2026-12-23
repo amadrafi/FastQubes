@@ -5,6 +5,7 @@ from mlcube.moves.sequence import (
     BLOCKS,
     Heard,
     SequenceDecoder,
+    SequenceModel,
     align_tokens,
     build_sequence_net,
     context_of,
@@ -12,6 +13,7 @@ from mlcube.moves.sequence import (
     join_doubles,
     move_prior,
     read_out,
+    save_weights,
 )
 from mlcube.moves.tokens import BLANK, N_TOKENS, token
 
@@ -142,3 +144,23 @@ def test_weighing_nothing_more_drops_a_half_heard_move():
         out = [m for i, s in enumerate(symbols) for m in dec.update(np.array([float(s)]), i / 60)]
         assert [m[0] for m in out + dec.flush()] == want
         assert len(dec.log) == len(symbols)
+
+
+def test_the_network_runs_the_same_without_pytorch(tmp_path):
+    torch = pytest.importorskip("torch")
+    nets = [build_sequence_net(6, width=8) for _ in range(2)]
+    for net in nets:
+        net.mean[:], net.std[:] = torch.randn(6), torch.rand(6) + 0.5
+        net.eval()
+    path = tmp_path / "seq.pt"
+    config = {"n_in": 6, "width": 8, "blocks": BLOCKS}
+    torch.save({"config": config, "state_dicts": [n.state_dict() for n in nets]}, path)
+    save_weights(path, tmp_path / "seq.npz")
+    x = np.random.default_rng(0).normal(size=(40, 6)).astype(np.float32)
+    with torch.no_grad():
+        want = sum(n(torch.from_numpy(x.T[None])).softmax(1) for n in nets)[0].T.numpy() / 2
+    for model in (SequenceModel(path), SequenceModel(tmp_path / "seq.npz")):
+        assert np.abs(model.probabilities(x) - want).max() < 1e-6
+        window = x[: 2 * model.context + 1]
+        middle = model.probabilities(window)[model.context]
+        assert np.abs(model.middle(window) - middle).max() < 1e-6

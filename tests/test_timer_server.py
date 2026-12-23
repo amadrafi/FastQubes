@@ -7,6 +7,8 @@ import urllib.request
 
 import pytest
 
+from mlcube.analytics.history import SolveHistory
+from mlcube.analytics.solve import SolveRecord
 from mlcube.web.server import MAX_BODY, TimerServer, _steady, parse_range
 
 from .test_timer_app import SCRAMBLES, _at, _run, _state, make  # noqa: F401 (fixture)
@@ -307,3 +309,17 @@ def test_parse_range():
     assert parse_range("bytes=5-1", 1000) is None
     with pytest.raises(ValueError):
         parse_range("items=0-1", 1000)
+
+
+def test_solves_are_imported_and_their_videos_kept(served, tmp_path):
+    app, base = served
+    other = tmp_path / "other"
+    path = SolveHistory(other).add(SolveRecord(moves=[], time=9.5))
+    path.with_suffix(".mp4").write_bytes(b"film" * 500)
+    app.set_settings({"video_gb": 1e-6})
+    status, got, _ = _call(base + "/api/import", "POST", {"folder": str(other)})
+    assert status == 200 and got["added"] == 1 and got["kept_all"]
+    assert app.get_settings()["video_gb"] == 0
+    assert [s["id"] for s in app.solves("legacy")["solves"]] == [path.stem]
+    status, got, _ = _call(base + "/api/import", "POST", {"folder": str(tmp_path / "none")})
+    assert status == 400 and "not a folder" in got["error"]

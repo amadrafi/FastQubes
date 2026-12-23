@@ -52,7 +52,7 @@ dev = [
 packages = ["src/mlcube"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"web" = "mlcube/web/page"  # a checkout serves web/ itself (mlcube.web.paths)
+"web/dist" = "mlcube/web/page"  # a checkout serves web/dist itself (mlcube.web.paths)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

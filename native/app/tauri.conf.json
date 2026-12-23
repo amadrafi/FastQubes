@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FastQubes",
+  "identifier": "dev.amadrafi.fastqubes",
+  "build": { "frontendDist": "loading" },
+  "app": {
+    "windows": [],
+    "security": { "csp": "default-src 'none'; style-src 'self'; script-src 'self'" }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.icns", "icons/icon.png"] }
+}

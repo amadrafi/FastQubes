@@ -25,7 +25,8 @@ class LearnedCubeDetector:
     ):
         import coremltools as ct  # imported lazily: only needed with the ml extras
 
-        self.model = ct.models.MLModel(str(model))
+        # The Neural Engine: 2 to 4 times faster than the GPU here, which stays free.
+        self.model = ct.models.MLModel(str(model), compute_units=ct.ComputeUnit.CPU_AND_NE)
         self.confidence, self.iou = confidence, iou
         size = self.model.get_spec().description.input[0].type.imageType
         self.in_w, self.in_h = int(size.width), int(size.height)

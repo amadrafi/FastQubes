@@ -1,0 +1,24 @@
+/* The timer page's colours (web/src/app.css). */
+html, body { height: 100%; margin: 0; background: #121211; color: #ecebe6; font: 14px/1.5 -apple-system, sans-serif; user-select: none; cursor: default; }
+body { display: grid; place-items: center; }
+main { display: grid; justify-items: center; max-width: 560px; padding: 24px; text-align: center; }
+[hidden] { display: none !important; }
+h1 { margin: 24px 0 0; font-size: 17px; font-weight: 600; }
+p { margin: 8px 0 0; color: #a09d95; }
+.face { display: grid; grid-template-columns: repeat(3, 26px); gap: 4px; }
+.face i { width: 26px; height: 26px; border-radius: 6px; background: #ecebe6; animation: wait 1.8s ease-in-out infinite; }
+.face i:nth-child(2), .face i:nth-child(9) { background: #d8433d; }
+.face i:nth-child(3), .face i:nth-child(8) { background: #2b9e5f; }
+.face i:nth-child(4) { background: #e8c53a; }
+.face i:nth-child(6) { background: #ea7826; }
+.face i:nth-child(7) { background: #2d66c9; }
+.face i:nth-child(3n + 2) { animation-delay: 0.15s; }
+.face i:nth-child(3n) { animation-delay: 0.3s; }
+@keyframes wait { 0%, 60%, 100% { opacity: 1; } 30% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .face i { animation: none; } }
+pre { max-width: 100%; max-height: 180px; margin: 16px 0 0; overflow: auto; padding: 12px 16px; border-radius: 8px; background: #1b1b19; color: #a09d95; font: 12px/1.5 ui-monospace, Menlo, monospace; text-align: left; white-space: pre-wrap; user-select: text; }
+pre:empty { display: none; }
+.actions { display: flex; gap: 8px; margin-top: 20px; }
+.actions a { padding: 7px 14px; border: 1px solid #393834; border-radius: 8px; color: #ecebe6; text-decoration: none; }
+.actions a.primary { border-color: transparent; background: #ecebe6; color: #121211; }
+.actions a:focus-visible { outline: 2px solid #6fcdb3; outline-offset: 2px; }

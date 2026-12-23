@@ -100,6 +100,8 @@ def test_the_app_reads_with_the_newest_approved_sequence_model(tmp_path):
         (tmp_path / f"seq_v{k}.pt").write_bytes(b"")
         (tmp_path / f"seq_v{k}.json").write_text(json.dumps({"approved": approved}))
     assert approved_sequence(tmp_path) == tmp_path / "seq_v7.pt"
+    (tmp_path / "seq_v7.npz").write_bytes(b"")  # the same without PyTorch
+    assert approved_sequence(tmp_path) == tmp_path / "seq_v7.npz"
     (tmp_path / "seq_v7.json").write_text("{not json")
     assert approved_sequence(tmp_path) == tmp_path / "seq_v5.pt"
 

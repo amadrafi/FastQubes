@@ -45,4 +45,5 @@ node_modules/
 
 # Native builds
 target/
+native/app/gen/
 src/mlcube/_heal.abi3.so

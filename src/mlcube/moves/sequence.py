@@ -20,6 +20,7 @@ import json
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 import numpy as np
 
@@ -244,7 +245,7 @@ def weights_of(path: str | Path) -> tuple[dict, list[dict[str, np.ndarray]]]:
     return ckpt["config"], [{k: v.float().numpy() for k, v in s.items()} for s in states]
 
 
-def save_weights(source: str | Path, target: str | Path) -> None:
+def save_weights(source: str | Path, target: str | Path | IO[bytes]) -> None:
     """The model as a ``.npz``, which runs without PyTorch: what the installed app has."""
     config, nets = weights_of(source)
     arrays = {f"{i}/{k}": v for i, net in enumerate(nets) for k, v in net.items()}
