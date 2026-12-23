@@ -51,12 +51,21 @@ jobs:
         run: |
           uv venv --python 3.12 .venv
           uv pip install --python .venv/bin/python --torch-backend cpu -e ".[dev,solver,ml]" pytest-xdist
+      - name: Build the Rust part of healing # without it the healing tests take minutes
+        env:
+          RUSTUP_TOOLCHAIN: "1.93.0" # as in release.yml
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          export PYO3_PYTHON="$PWD/.venv/bin/python"
+          cargo build --release --locked --manifest-path native/heal/Cargo.toml
+          cp native/heal/target/release/lib_heal.so src/mlcube/_heal.abi3.so
       - run: .venv/bin/pytest -n auto -rs --durations=10
         env:
           OMP_NUM_THREADS: "1" # one test process per core
           OPENBLAS_NUM_THREADS: "1"
 
-  # What the Linux job skips: healing in Rust (built for Apple silicon), the Mac's voice and its
+  # What needs a Mac: healing in Rust as the app has it (built for Apple silicon), the voice and the
   # video encoder. Small, because macOS runners can be scarce.
   mac:
     name: pytest (macOS only)
