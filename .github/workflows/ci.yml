@@ -30,10 +30,8 @@ jobs:
 
   test:
     name: pytest
-    runs-on: macos-15 # the oldest macOS the app runs on
-    timeout-minutes: 30
-    env:
-      RUSTUP_TOOLCHAIN: "1.93.0" # as in release.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,12 +47,32 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: Install
+      - name: Install # PyTorch without CUDA, which is gigabytes
         run: |
           uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python -e ".[dev,solver,ml]"
+          uv pip install --python .venv/bin/python --torch-backend cpu -e ".[dev,solver,ml]"
+      - run: .venv/bin/pytest -rs --durations=10
+
+  # What the Linux job skips: healing in Rust (built for Apple silicon) and the Mac's voice. Small,
+  # because macOS runners can be scarce.
+  mac:
+    name: pytest (macOS only)
+    runs-on: macos-15 # the oldest macOS the app runs on
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: "1.93.0" # as in release.yml
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - name: Install
+        run: |
+          mkdir -p web/dist # the install includes the page; these tests do not need it
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[dev,solver]"
       - name: Build the Rust part of healing # its tests compare it with the numpy code
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           native/heal/build.sh
-      - run: .venv/bin/pytest -rs --durations=10
+      - run: .venv/bin/pytest -rs --durations=10 tests/test_fast.py tests/test_heal.py tests/test_voice.py
