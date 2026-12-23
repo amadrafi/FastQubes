@@ -128,7 +128,8 @@ All JSON. Solve ids are the record file's stem (`solve_20261219_160501`).
 | `GET /` and `/static/...` | the page (`web/dist`, built from `web/`) |
 | `GET /api/state` | the state snapshot (below) |
 | `GET /api/events` | Server-sent events: `state` (snapshot, on change, at most 30 a second; at least every 2 s), `solves` (`{"session": id}` when the list or a solve changed: refetch) |
-| `GET /camera.mjpg` | MJPEG stream of the camera, 960 px wide, ~30 fps, cube box drawn |
+| `GET /camera.mjpg?page=<id>&stream=<n>` | MJPEG stream of the camera, 960 px wide, ~30 fps, cube box drawn. A page has one stream: a new one ends its last (WebKit keeps the stream of a removed image, and with its 6 connections to a server used up, no other request gets through). Without `page`: ends when its reader leaves |
+| `POST /api/camera/stop` | `{"page", "stream"}` -> `{"ok": true}`: ends that stream, not a newer one of the page |
 | `POST /api/input` | `{"action": "press" / "release" / "escape"}`: keyboard space or a mouse press on the timer |
 | `POST /api/scramble` | `{"action": "next" / "prev"}` |
 | `GET /api/settings`, `POST /api/settings` | the settings; POST takes any subset |

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { deleteSolve, openSolve, scramble, send, setPenalty } from '../actions';
+import { api } from '../api';
 import { timerFace } from '../clock';
 import { PALETTE } from '../cube3d';
 import { fmtNum, sentence } from '../format';
@@ -90,6 +91,11 @@ function LastActions() {
   );
 }
 
+// The server keeps one camera stream per page and ends it when told: WebKit goes on receiving the
+// stream of a removed image, until no connection is left for anything else.
+const PAGE = Math.random().toString(36).slice(2);
+let streams = 0;
+
 /** The live picture (MJPEG). It runs only while this view shows; asked for again when it fails. */
 function Camera() {
   const { fps, camera, camera_error: error } = useStore((s) => {
@@ -98,21 +104,24 @@ function Camera() {
   });
   const [off, setOff] = useState(false);
   const [fails, setFails] = useState(0);
-  const [asked, setAsked] = useState(() => Date.now()); // in the address: a new one is a new stream
+  const [stream, setStream] = useState(() => ++streams); // in the address: a new one is a new stream
   const img = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const el = img.current;
-    return () => el?.removeAttribute('src'); // ends the stream
+    return () => el?.removeAttribute('src');
   }, []);
+  useEffect(() => () => {
+    api('POST', '/api/camera/stop', { page: PAGE, stream }).catch(() => {}); // the next stream ends it too
+  }, [stream]);
   useEffect(() => {
     if (!fails) return;
-    const again = setTimeout(() => setAsked(Date.now()), 3000);
+    const again = setTimeout(() => setStream(++streams), 3000);
     return () => clearTimeout(again);
   }, [fails]);
   const ok = !camera || camera === 'ok';
   const rate = fps ? `${fps} fps` : '';
   const trouble = camera === 'slow' ? 'quick turns may be missed' : `camera ${camera}`;
-  const src = window.MLCUBE_MOCK?.camera || `/camera.mjpg?t=${asked}`;
+  const src = window.MLCUBE_MOCK?.camera || `/camera.mjpg?page=${PAGE}&stream=${stream}`;
   return (
     <div className={`card camera-card ${off ? 'off' : ''} ${error ? 'down' : ''}`}>
       <img ref={img} className="camera" alt="Live camera" src={src} onLoad={() => setOff(false)}

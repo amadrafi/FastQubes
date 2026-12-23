@@ -24,6 +24,7 @@ import json
 import logging
 import mimetypes
 import re
+import socket
 import sys
 import threading
 import time
@@ -186,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/events":
             self._events()
         elif path == "/camera.mjpg":
-            self._camera()
+            self._camera((query.get("page") or [""])[0], (query.get("stream") or [""])[0])
         elif path == "/api/settings":
             self._json(app.get_settings())
         elif path == "/api/cameras":
@@ -215,6 +216,9 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         if path == "/api/input":
             self._json({"events": app.input(_field(body, "action")), **_phase(app)})
+        elif path == "/api/camera/stop":
+            self.server.streams.stop(str(_field(body, "page")), str(_field(body, "stream")))
+            self._json({"ok": True})
         elif path == "/api/scramble":
             self._json(app.scramble(_field(body, "action")))
         elif path == "/api/settings":
@@ -358,8 +362,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(f"event: {name}\ndata: {payload}\n\n".encode())
         self.wfile.flush()
 
-    def _camera(self) -> None:
-        """MJPEG of the newest frames, encoded only while someone watches."""
+    def _camera(self, page: str, stream: str) -> None:
+        """MJPEG of the newest frames, encoded only while someone watches. A page that names
+        itself has one stream at a time (``Streams``)."""
+        ended = self.server.streams.open(page, stream, self.connection)
+        try:
+            self._send_camera(ended)
+        finally:
+            self.server.streams.close(page, ended)
+
+    def _send_camera(self, ended: threading.Event) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
         self.send_header("Cache-Control", "no-cache")
@@ -368,7 +380,7 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         stop, shown, period = self.server.stopping, None, 1 / CAMERA_RATE
         next_at = time.monotonic()
-        while not stop.is_set():
+        while not stop.is_set() and not ended.is_set():
             got = self.app.jpeg(PICTURE_WIDTH)
             if got is not None and got[0] != shown:
                 shown, data = got
@@ -376,7 +388,50 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(head.encode() + data + b"\r\n")
                 self.wfile.flush()
             next_at = max(next_at + period, time.monotonic())
-            stop.wait(max(next_at - time.monotonic(), 0.0))
+            ended.wait(max(next_at - time.monotonic(), 0.0))
+
+
+class Streams:
+    """The camera streams of the pages open now, one per page: a new one ends the page's last.
+
+    The page cannot be trusted to end them: WebKit goes on receiving the stream of an image that
+    was removed. A browser opens 6 connections to a server; with all of them streaming, the
+    page's other requests (keys, solves) wait for ever."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._open: dict[str, tuple[str, threading.Event, socket.socket]] = {}
+
+    def open(self, page: str, stream: str, connection: socket.socket) -> threading.Event:
+        """Set when the stream is to end. No ``page``: nothing but its reader ends it."""
+        ended = threading.Event()
+        if page:
+            with self._lock:
+                self._end(page)
+                self._open[page] = (stream, ended, connection)
+        return ended
+
+    def stop(self, page: str, stream: str) -> None:
+        """Ends a page's stream, unless the page has a newer one already."""
+        with self._lock:
+            if page in self._open and self._open[page][0] == stream:
+                self._end(page)
+
+    def close(self, page: str, ended: threading.Event) -> None:
+        """The stream is over: forget it, but not one that took its place."""
+        with self._lock:
+            if page in self._open and self._open[page][1] is ended:
+                del self._open[page]
+
+    def _end(self, page: str) -> None:
+        if (got := self._open.pop(page, None)) is None:
+            return
+        _, ended, connection = got
+        ended.set()
+        try:
+            connection.shutdown(socket.SHUT_RDWR)  # also when a write waits for its reader
+        except OSError:  # closed already
+            pass
 
 
 def _field(body: dict, key: str):
@@ -417,6 +472,7 @@ class TimerServer:
         self.httpd = _Http((host, port), Handler)
         self.httpd.app, self.httpd.web = app, Path(web)
         self.httpd.stopping = threading.Event()
+        self.httpd.streams = Streams()
         self.httpd.cube = cube_model()
         self.httpd.voice = voice
         self.app = app
