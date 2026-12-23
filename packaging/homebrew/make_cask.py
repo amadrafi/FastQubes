@@ -61,7 +61,7 @@ cask "{name}" do
       ~/Library/Application Support/FastQubes
   EOS
 end
-"""
+"""  # noqa: E501 (Homebrew's own style lines the arguments up)
 
 
 def main() -> None:
