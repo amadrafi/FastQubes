@@ -24,6 +24,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
       MODELS: ${{ inputs.models }}
+      RUSTUP_TOOLCHAIN: "1.93.0" # the one the app was tested with
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ANALYTICS: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -38,6 +39,7 @@ jobs:
       - name: Build the app
         run: |
           grep -q "^version = \"$VERSION\"$" pyproject.toml
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           brew install uv
           gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "fastqubes-models-$MODELS.zip"
           packaging/macos/build_app.sh "$PWD/fastqubes-models-$MODELS.zip"
