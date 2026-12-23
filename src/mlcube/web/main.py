@@ -171,7 +171,9 @@ def _check_mac() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+        None if CHECKOUT else "fastqubes",
+        description=__doc__,
+        formatter_class=argparse.RawTextHelpFormatter,
     )
     src = parser.add_mutually_exclusive_group()
     src.add_argument(

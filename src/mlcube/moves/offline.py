@@ -60,11 +60,11 @@ from mlcube.moves.turn_model import (
 )
 from mlcube.moves.view import SolverView
 from mlcube.state.cube import apply_move
+from mlcube.web.paths import MODELS
 
-MODELS = Path(__file__).resolve().parents[3] / "models"
 DETECTOR = MODELS / "cube_det_v3.mlpackage"
 TURN_MODEL = MODELS / "turn_v6.mlpackage"
-SEQUENCE_MODEL = MODELS / "seq_v4.pt"
+SEQUENCE_MODEL = MODELS / ("seq_v4.npz" if (MODELS / "seq_v4.npz").exists() else "seq_v4.pt")
 # Crop transforms in the order they are added: the plain crop, the quarter and half turns, then
 # the mirrors (``tta=4`` is the turns only).
 ORDER = (0, 3, 5, 6, 1, 2, 4, 7)

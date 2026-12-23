@@ -1,3 +1,7 @@
+import os
+import subprocess
+import sys
+
 import cv2
 import numpy as np
 import pytest
@@ -206,3 +210,15 @@ def test_only_the_stickers_a_move_carries_are_unsettled_around_it():
     assert reader.unsettled(scan, probs, VIEW)[30].sum() == 52
     feats[5, 0, TURNING] = 9  # a layer out of line, no move near: anything may be moving
     assert reader.unsettled(scan, probs, VIEW)[5].all()
+
+
+def test_the_models_are_looked_for_where_the_app_has_them(tmp_path):
+    """Installed, they are not beside the code: every video was "read again" in vain once."""
+    code = (
+        "from mlcube.moves import offline as o; print(o.DETECTOR, o.TURN_MODEL, o.SEQUENCE_MODEL)"
+    )
+    (tmp_path / "seq_v4.npz").write_bytes(b"")
+    env = {**os.environ, "FASTQUBES_MODELS": str(tmp_path), "PYTHONPATH": os.pathsep.join(sys.path)}
+    said = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    names = ("cube_det_v3.mlpackage", "turn_v6.mlpackage", "seq_v4.npz")
+    assert said.stdout.split() == [str(tmp_path / n) for n in names], said.stderr
