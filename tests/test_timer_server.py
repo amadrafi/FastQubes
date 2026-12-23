@@ -1,6 +1,7 @@
 """The timer's web server over real HTTP on 127.0.0.1, with the app's models stood in."""
 
 import json
+import subprocess
 import threading
 import urllib.error
 import urllib.request
@@ -367,3 +368,37 @@ def test_solves_are_imported_and_their_videos_kept(served, tmp_path):
     assert [s["id"] for s in app.solves("legacy")["solves"]] == [path.stem]
     status, got, _ = _call(base + "/api/import", "POST", {"folder": str(tmp_path / "none")})
     assert status == 400 and "not a folder" in got["error"]
+
+
+def test_storage_says_where_the_solves_are_and_their_size(served, tmp_path):
+    app, base = served
+    app.folder = tmp_path / "solves here"
+    folder = str(app.folder.resolve())
+    url = base + "/api/storage"
+    assert _call(url)[1] == {"folder": folder, "bytes": 0, "video_bytes": 0}  # not there yet
+    app.folder.mkdir()
+    (app.folder / "a.json").write_bytes(b"x" * 10)
+    assert _call(url)[1] == {"folder": folder, "bytes": 10, "video_bytes": 0}
+    (app.folder / "a.mp4").write_bytes(b"x" * 500)
+    (app.folder / "gone.mp4").symlink_to(app.folder / "nothing")  # as a file deleted meanwhile
+    assert _call(url)[1] == {"folder": folder, "bytes": 510, "video_bytes": 500}
+
+
+def test_the_solves_folder_is_opened_and_no_other(served, tmp_path, monkeypatch):
+    app, base = served
+    app.folder = tmp_path / "solves here"
+    ran, code = [], 0
+
+    def run(args, **_):
+        ran.append(args)
+        return subprocess.CompletedProcess(args, code, "", "no Finder" if code else "")
+
+    monkeypatch.setattr("mlcube.web.controller.subprocess.run", run)
+    url = base + "/api/storage/open"
+    assert _call(url, "POST", {}, {"Origin": "https://evil.example"})[0] == 403
+    assert not ran
+    assert _call(url, "POST", {"folder": "/"})[0] == 200
+    assert ran == [["/usr/bin/open", str(app.folder.resolve())]] and app.folder.is_dir()
+    code = 1
+    status, got, _ = _call(url, "POST")
+    assert status == 500 and "no Finder" in got["error"]

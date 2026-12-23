@@ -36,6 +36,13 @@ export interface Settings {
   video_gb: number;
 }
 
+/** The solves' folder and the space its files take (`GET /api/storage`). */
+export interface SolveStorage {
+  folder: string;
+  bytes: number;
+  video_bytes: number;
+}
+
 export interface StartCheck {
   mode?: 'scramble' | 'scan';
   status?: 'waiting' | 'ok' | 'mismatch' | 'scanning' | 'unchecked';

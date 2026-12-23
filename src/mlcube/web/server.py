@@ -192,6 +192,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(app.get_settings())
         elif path == "/api/cameras":
             self._json(app.cameras())
+        elif path == "/api/storage":
+            self._json(app.storage())
         elif path == "/api/sessions":
             self._json(app.list_sessions())
         elif path == "/api/solves":
@@ -226,6 +228,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/sessions":
             sid = app.create_session(_field(body, "name"))
             self._json({"id": sid, **app.list_sessions()})
+        elif path == "/api/storage/open":  # takes no path: only ever the solves' folder
+            app.open_folder()
+            self._json({"ok": True})
         elif path == "/api/import":
             self._json(app.import_solves(_field(body, "folder")))
         elif m := re.fullmatch(r"/api/sessions/([\w.-]+)", path):

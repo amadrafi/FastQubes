@@ -251,6 +251,10 @@ export async function deleteSession() {
   });
 }
 
+/** Shows the solves' folder in Finder: the engine opens it, so this works in a browser too. */
+export const openSolvesFolder = () =>
+  attempt('Could not open the solves folder', () => api('POST', '/api/storage/open'));
+
 /** Copies in the solves of a folder (the Mac app asks which). */
 export async function importSolves(folder: string) {
   toast('Copying the solves…');
