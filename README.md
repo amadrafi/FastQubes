@@ -47,7 +47,7 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev,solver,ml]"
 source .venv/bin/activate
 (cd web && npm ci && npm run build)                # the page (Node 22 or newer)
-native/heal/build.sh                               # healing in Rust, 7 times faster (optional)
+native/heal/build.sh                               # healing in Rust, 5 times faster (optional)
 
 # the trained models are not in git: they come with each release
 gh release download -R amadrafi/FastQubes -p "fastqubes-models-*.zip"

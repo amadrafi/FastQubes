@@ -95,3 +95,4 @@ mkdir "$work/archive"
 cp -c -R "$app" "$work/archive/" && cp LICENSE "$work/archive/"
 tar -C "$work/archive" --options xz:threads=0 -cJf "dist/FastQubes-$version.tar.xz" FastQubes.app LICENSE
 ls -lh "dist/FastQubes-$version.tar.xz"
+rm -rf "$work/archive" # a second FastQubes.app would turn up in Spotlight

@@ -30,7 +30,7 @@ Three separate Python environments, because the stacks pin incompatible versions
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev,solver,ml]"
-native/heal/build.sh                          # the Rust part of healing (optional: 7x faster)
+native/heal/build.sh                          # the Rust part of healing (optional: 5x faster)
 (cd web && npm ci && npm run build)           # the timer's page, served from web/dist
 ```
 
