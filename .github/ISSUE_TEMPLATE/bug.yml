@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work, or moves are read wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the timer
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: FastQubes version
+      description: From `brew list --versions fastqubes`, or the commit if you run a checkout.
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+      placeholder: MacBook Pro M2 Pro, macOS 15.5
+    validations:
+      required: true
+  - type: input
+    id: camera
+    attributes:
+      label: Camera and where it is
+      description: Only if the camera or the moves are involved.
+      placeholder: Insta360 Link 2C, above the desk, 1080p60
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        The end of the newest file in `~/Library/Logs/FastQubes/`. Issues are public: remove
+        anything private first, and only attach a solve's video if you are happy for anyone to see it.
+      render: text
