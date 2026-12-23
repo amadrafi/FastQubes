@@ -16,6 +16,7 @@ averaged), which is steadier than any one of them.
 
 from __future__ import annotations
 
+import json
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -224,28 +225,98 @@ def align_tokens(probs: np.ndarray, tokens: list[int]) -> list[Heard]:
     return out
 
 
+def weights_of(path: str | Path) -> tuple[dict, list[dict[str, np.ndarray]]]:
+    """The configuration and each voting network's weights, from a ``.pt``
+    (``scripts/train_sequence_model.py``; needs PyTorch) or a ``.npz`` (``save_weights``)."""
+    path = Path(path)
+    if path.suffix == ".npz":
+        with np.load(path, allow_pickle=False) as f:
+            config, nets = json.loads(str(f["config"])), [{} for _ in range(int(f["nets"]))]
+            for key in f.files:
+                net, _, name = key.partition("/")
+                if name:
+                    nets[int(net)][name] = f[key]
+        return config, nets
+    import torch
+
+    ckpt = torch.load(str(path), map_location="cpu", weights_only=True)
+    states = ckpt.get("state_dicts") or [ckpt["state_dict"]]
+    return ckpt["config"], [{k: v.float().numpy() for k, v in s.items()} for s in states]
+
+
+def save_weights(source: str | Path, target: str | Path) -> None:
+    """The model as a ``.npz``, which runs without PyTorch: what the installed app has."""
+    config, nets = weights_of(source)
+    arrays = {f"{i}/{k}": v for i, net in enumerate(nets) for k, v in net.items()}
+    np.savez(target, config=json.dumps(config), nets=len(nets), **arrays)
+
+
 class SequenceModel:
-    """Trained weights (``.pt`` from ``scripts/train_sequence_model.py``) on numpy arrays."""
+    """Trained weights (``weights_of``) on numpy arrays.
+
+    The network of ``build_sequence_net`` written out in matrix products. NumPy hands those to
+    Accelerate, Apple's own library, which runs them on the CPU's matrix unit; the network is so
+    small that sending it to the GPU or Neural Engine would take longer than computing it."""
 
     def __init__(self, path: str | Path):
-        import torch
+        self.config, nets = weights_of(path)
+        self.name = Path(path).stem
+        self.blocks = tuple(tuple(b) for b in self.config.get("blocks", BLOCKS))
+        self.context = context_of(self.blocks)
+        self._nets = [self._prepare(net) for net in nets]
 
-        ckpt = torch.load(str(path), map_location="cpu", weights_only=True)
-        self.name, self.config = Path(path).stem, ckpt["config"]
-        blocks = self.config.get("blocks", BLOCKS)
-        self.context, self.nets = context_of(blocks), []
-        for state in ckpt.get("state_dicts") or [ckpt["state_dict"]]:
-            net = build_sequence_net(self.config["n_in"], self.config["width"], blocks=blocks)
-            net.load_state_dict(state)
-            self.nets.append(net.eval())
+    def _prepare(self, w: dict[str, np.ndarray]) -> dict:
+        def matrix(conv: np.ndarray) -> np.ndarray:  # (out, in, kernel) -> (kernel * in, out)
+            return np.ascontiguousarray(conv.transpose(2, 1, 0).reshape(-1, conv.shape[0]))
+
+        return {
+            "mean": w["mean"], "std": w["std"],
+            "enter": (matrix(w["enter.1.weight"]), w["enter.1.bias"]),
+            "leave": (matrix(w["leave.weight"]), w["leave.bias"]),
+            "blocks": [
+                (matrix(w[f"blocks.{i}.0.weight"]), w[f"blocks.{i}.0.bias"],
+                 w[f"blocks.{i}.1.weight"], w[f"blocks.{i}.1.bias"])
+                for i in range(len(self.blocks))
+            ],
+        }  # fmt: skip
+
+    def _forward(self, net: dict, x: np.ndarray, pad: bool) -> np.ndarray:
+        """(frames, n_in) -> (frames, N_TOKENS) probabilities. Without ``pad`` each layer gives
+        only the frames it has all neighbours for: ``context`` fewer at either end."""
+        weight, bias = net["enter"]
+        x = _silu((x - net["mean"]) / net["std"] @ weight + bias)
+        for (dilation, kernel), (weight, bias, gain, shift) in zip(
+            self.blocks, net["blocks"], strict=True
+        ):
+            side = dilation * (kernel // 2)
+            wide = np.pad(x, ((side, side), (0, 0))) if pad else x
+            n = len(wide) - 2 * side
+            near = np.concatenate([wide[k * dilation :][:n] for k in range(kernel)], axis=1)
+            y = near @ weight + bias
+            y -= y.mean(1, keepdims=True)
+            y /= np.sqrt((y * y).mean(1, keepdims=True) + 1e-5)  # LayerNorm's epsilon
+            x = wide[side : side + n] + _silu(y * gain + shift)
+        weight, bias = net["leave"]
+        x = x @ weight + bias
+        x = np.exp(x - x.max(1, keepdims=True))
+        return x / x.sum(1, keepdims=True)
+
+    def _vote(self, features: np.ndarray, pad: bool) -> np.ndarray:
+        x = np.asarray(features, np.float32)
+        return sum(self._forward(net, x, pad) for net in self._nets) / len(self._nets)
 
     def probabilities(self, features: np.ndarray) -> np.ndarray:
         """(frames, n_in) -> (frames, N_TOKENS)."""
-        import torch
+        return self._vote(features, pad=True)
 
-        with torch.no_grad():
-            x = torch.from_numpy(np.asarray(features, np.float32).T[None])
-            return sum(net(x).softmax(1) for net in self.nets)[0].T.numpy() / len(self.nets)
+    def middle(self, features: np.ndarray) -> np.ndarray:
+        """(2 * context + 1, n_in) -> (N_TOKENS,): the frame in the middle only, which is all the
+        live reader wants, in a third of the time."""
+        return self._vote(features, pad=False)[0]
+
+
+def _silu(x: np.ndarray) -> np.ndarray:
+    return x / (1 + np.exp(-x))
 
 
 class SequenceDecoder:
@@ -277,7 +348,7 @@ class SequenceDecoder:
         return self._decide() if len(self._x) == self._x.maxlen else []
 
     def _decide(self) -> list[tuple[int, float, float, float]]:
-        p = self.model.probabilities(np.stack(self._x))[self.context]
+        p = self.model.middle(np.stack(self._x))
         k = int(np.argmax(np.concatenate([[p[BLANK] * self.blank], p[1:]])))
         t, done = self._t[self.context], []
         seen = self._x[self.context]

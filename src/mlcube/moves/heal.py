@@ -57,6 +57,7 @@ from functools import cache
 
 import numpy as np
 
+from mlcube import fast
 from mlcube.analytics.solve import SolveRecord
 from mlcube.analytics.trace import SolveTrace
 from mlcube.data import cfop
@@ -443,6 +444,12 @@ class Checkpoint:
         v = np.arange(len(self.facelets))
         total = self.weight * (self.logl[v, colours].sum(-1) + self.hold[holds])
         return np.logaddexp(math.log(self.trust) + total, math.log(1 - self.trust) + self.other)
+
+    def fast(self, rust):
+        """What ``fit`` works from, for the Rust part."""
+        return rust.Seen(np.ascontiguousarray(self.logl, np.float64),
+                         np.ascontiguousarray(self.hold, np.float64), float(self.weight),
+                         math.log(self.trust), math.log(1 - self.trust) + self.other)  # fmt: skip
 
     @property
     def other(self) -> float:
@@ -1165,11 +1172,26 @@ def _align(moves, positions: list, s: Settings) -> tuple[float, np.ndarray]:
     return score, _backtrack(how[0], mv[0], len(positions))
 
 
+def _fast_positions(rust, positions: list, s: Settings):
+    """A stretch's positions, for the Rust part."""
+    rows = [
+        (True, np.ascontiguousarray(p.logp, np.float64), float(p.real), float(p.fake), False)
+        if isinstance(p, Slot)
+        else (False, np.ascontiguousarray(p.logp, np.float64), float(p.miss),
+              math.log1p(-math.exp(p.miss)), bool(p.dark))
+        for p in positions
+    ]  # fmt: skip
+    missing = [[0.0, *(_missing(k, s, dark) for k in range(1, WIDE + 1))] for dark in (False, True)]
+    return rust.Positions(rows, WIDE, GAP_WIDE, missing)
+
+
 # ---- composing readings into cube states -----------------------------------------------------
 
 
 def _compose(moves: np.ndarray, hold: int) -> tuple[np.ndarray, np.ndarray]:
     """(K, L) move sequences from one hold -> (K, 54) facelet permutations, (K,) new holds."""
+    if (rust := fast.heal()) is not None:
+        return rust.compose(np.ascontiguousarray(moves, np.int64), int(hold))
     k = len(moves)
     perm = np.tile(np.arange(54, dtype=np.int64), (k, 1))
     holds = np.full(k, hold, np.int64)
@@ -1304,6 +1326,15 @@ def _best_of(parts: list[tuple], k: int, floor: float, by: int = 2) -> tuple:
     return tuple(x[ok] for x in joined)
 
 
+def _top_either(a: np.ndarray, b: np.ndarray, k: int) -> np.ndarray:
+    """Where the ``k`` best of ``a`` and the ``k`` best of ``b`` are, in order."""
+    rust = fast.heal()
+    got = rust.top_either(a, b, k) if rust is not None else None
+    if got is None:  # without the Rust part, or equal scores at the cut
+        got = np.unique(np.r_[np.argpartition(-a, k)[:k], np.argpartition(-b, k)[:k]])
+    return got
+
+
 def _sorted_keys(states: np.ndarray, holds: np.ndarray, score: np.ndarray):
     key = _cube_key(states, holds)
     order = np.argsort(key)
@@ -1361,13 +1392,19 @@ def _bits(cols: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(packed.transpose(1, 2, 0)).view(np.uint64)
 
 
+def _match_step(n: int, v: int, most: int = 4_000_000) -> int:
+    """Readings ``_match_chunks`` looks at together, for ``n`` states and ``v`` firm stickers."""
+    words = (n + 63) // 64
+    return max(1, min(int(2e7 // max(v * words * 8, 1)), most // max(n, 1)))
+
+
 def _match_chunks(cols: np.ndarray, at: np.ndarray, seen: np.ndarray, most: int = 4_000_000):
     """Pairs (row, candidate) whose state shows the colours ``seen`` at facelets ``at`` (K, V)
     of the row's state, but for at most one, a few million at a time (with few firm stickers
     nearly every pair matches)."""
     table = _bits(cols)
-    n, v = len(cols), at.shape[1]
-    step = max(1, min(int(2e7 // max(v * table.shape[2] * 8, 1)), most // max(n, 1)))
+    n = len(cols)
+    step = _match_step(n, at.shape[1], most)
     for lo in range(0, len(at), step):
         g = table[at[lo : lo + step], seen[None]]  # (c, V, words)
         pre = np.bitwise_and.accumulate(g, axis=1)
@@ -1435,20 +1472,21 @@ class _Search:
             )
         return self._crosses[key]
 
-    def _many_crosses(self, state: np.ndarray, hold: int) -> list[tuple[int, ...]]:
+    def _many_crosses(self, state: np.ndarray, hold: int) -> np.ndarray:
+        """(n, L) every cross of at least one move, padded with ``NO_MOVE``."""
         s = self.s
-        got = cfop.cross_solutions(state, hold, FACES.index(s.cross), s.cross_extra,
-                                   limit=s.cross_most)  # fmt: skip
-        return [q for q in got if q]
+        got = cfop.cross_array(state, hold, FACES.index(s.cross), s.cross_extra,
+                               limit=s.cross_most)  # fmt: skip
+        return got[got[:, 0] != NO_MOVE]
 
-    def _cross_ends(self, state: np.ndarray, hold: int, seqs: list) -> tuple[np.ndarray, ...]:
-        """(len(seqs), 20) the cube after each sequence from ``state`` held ``hold``, and
-        (len(seqs),) how it is held then."""
+    def _cross_ends(self, state: np.ndarray, hold: int, seqs: np.ndarray) -> tuple[np.ndarray, ...]:
+        """(len(seqs), 20) the cube after each sequence (padded) from ``state`` held ``hold``,
+        and (len(seqs),) how it is held then."""
         out = np.empty((len(seqs), len(state)), np.uint8)
         holds = np.empty(len(seqs), np.int64)
         start = np.asarray(state, np.int64)
         for lo in range(0, len(seqs), 50_000):
-            perm, nh = _compose(_padded(seqs[lo : lo + 50_000]), hold)
+            perm, nh = _compose(seqs[lo : lo + 50_000], hold)
             out[lo : lo + len(perm)] = np.take_along_axis(
                 perm.astype(np.int64), np.tile(start, (len(perm), 1)), 1
             )
@@ -1471,10 +1509,9 @@ class _Search:
         if not pauses:
             return None
         seqs = self._many_crosses(self.start, hold)
-        if not seqs:
+        if not len(seqs):
             return None
-        turns = set(cfop.FACE_TURNS)
-        fewest = min(sum(1 for m in q if m in turns) for q in seqs)
+        fewest = int(np.isin(seqs, cfop.FACE_TURNS).sum(1).min())
         ends, nh = self._cross_ends(self.start, hold, seqs)
         del seqs
         ends = np.unique(np.concatenate([ends, *_top_turned(ends, nh)]), axis=0)
@@ -1482,8 +1519,13 @@ class _Search:
         for p in pauses:
             if p.start - first < fewest / s.cross_tps:
                 continue
-            fit = np.max([p.fit(cols[:, HELD_AT[h][p.facelets]], np.full(len(ends), h))
-                          for h in range(24)], axis=0)  # fmt: skip
+            if (rust := fast.heal()) is not None:
+                seen = p.fast(rust)
+                fits = [seen.fit(cols, HELD_AT[h][p.facelets].tolist(), h) for h in range(24)]
+            else:
+                fits = [p.fit(cols[:, HELD_AT[h][p.facelets]], np.full(len(ends), h))
+                        for h in range(24)]  # fmt: skip
+            fit = np.max(fits, axis=0)
             if p.best_fit() - fit.max() <= s.cross_fit:
                 self._cross_states = np.sort(_rows(ends[fit >= fit.max() - s.cross_keep]))
                 return p.start
@@ -1498,12 +1540,13 @@ class _Search:
             if key not in self._crosses:
                 seqs = self._many_crosses(state, hold)
                 got: list[tuple[int, ...]] = []
-                if seqs:
+                if len(seqs):
                     ends, nh = self._cross_ends(state, hold, seqs)
                     for u, x in zip((None, *_TOP), (ends, *_top_turned(ends, nh)), strict=True):
                         ok = np.isin(_rows(x), self._cross_states)
                         got += [
-                            seqs[k] + ((u,) if u is not None else ()) for k in np.flatnonzero(ok)
+                            tuple(m for m in q if m != NO_MOVE) + ((u,) if u is not None else ())
+                            for q in seqs[ok].tolist()
                         ]
                 self._crosses[key] = got
             if self._crosses[key]:
@@ -1630,6 +1673,14 @@ class _Search:
         made = {int(h): _compose(c.moves[still], int(h)) for h in present}
         spun = [_compose(c.moves[turning], h1) for h1 in range(24)] if len(turning) else []
         found, floor = [], -np.inf
+        rust = fast.heal()
+        if rust is not None:
+            whole = lambda x, t: np.ascontiguousarray(x, t)  # noqa: E731
+            back = rust.Back(whole(beta, np.float64), whole(nxt, np.int64), cols,
+                             whole(c.read, np.float64), whole(c.lm[:, ANY], np.float64),
+                             whole(c.last, np.int64), whole(lm, np.float64), _again(),
+                             s.lm_weight)  # fmt: skip
+            sight = None if blank else point.fast(rust)
         for h2 in present:
             # (reading, hold before it) pairs that end in hold h2, and their permutations
             ks, h1s, perms = [still], [np.full(len(still), h2)], [made[int(h2)][0]]
@@ -1641,6 +1692,16 @@ class _Search:
             ks, h1s, perms = np.concatenate(ks), np.concatenate(h1s), np.concatenate(perms)
             every = np.flatnonzero(holds == h2)
             if not len(ks) or not len(every):
+                continue
+            mine: list[tuple] = []  # this hold's best pairs so far: (rows, kk, score)
+            if rust is not None:
+                floor = self._fast_back(rust, back, sight, point, cols, beta, every, ks, h1s,
+                                        perms, c.rank, floor, beam, mine)  # fmt: skip
+                if mine:
+                    rows, kk, sc = _best_of(mine, 4 * beam, floor)
+                    found.append((rows, ks[kk], h1s[kk], sc, perms[kk]))
+                if sum(len(f[3]) for f in found) > 8 * beam:
+                    found = [_best_of(found, 4 * beam, floor, by=3)]
                 continue
             at = None
             if not blank:
@@ -1662,7 +1723,6 @@ class _Search:
                 pairs = ((np.repeat(every[lo : lo + step], len(ks)),
                           np.tile(np.arange(len(ks)), len(every[lo : lo + step])))
                          for lo in range(0, len(every), step))  # fmt: skip
-            mine: list[tuple] = []  # this hold's best pairs so far: (rows, kk, score)
             for rows, kk in pairs:
                 if not len(rows):
                     continue
@@ -1700,6 +1760,47 @@ class _Search:
         heads = order[np.r_[True, key[order][1:] != key[order][:-1]]]
         heads = heads[np.argsort(-sc[heads])][:beam]
         return pre[heads], h1s[heads], sc[heads], first[heads]
+
+    def _fast_back(self, rust, back, sight, point: Checkpoint, cols, beta, every, ks, h1s,
+                   perms, rank, floor: float, beam: int, mine: list) -> float:  # fmt: skip
+        """``_back_step``'s pairs of the states ``every`` and readings ``ks``, scored by the Rust
+        part into ``mine`` in the same chunks; returns the floor reached."""
+        reach = self.s.margin
+        places = None
+        if sight is not None:
+            places = rust.Places(perms, h1s.astype(np.int64), point.facelets.tolist(), False)
+
+        def add(got) -> None:
+            nonlocal floor
+            rows, kk, sc, best, looked = got
+            if not looked:
+                return
+            floor = max(floor, best - reach)
+            mine.append((rows, kk, sc))
+            if sum(len(m[2]) for m in mine) > 8 * beam:  # only the best 4 beams can be kept
+                mine[:] = [_best_of(mine, 4 * beam, floor)]
+
+        if places is not None and len(every) * len(ks) > self.BRUTE:
+            firm = np.flatnonzero(point.sure >= 0.8)
+            read = point.logl[firm, :6].argmax(1)
+            matcher = rust.Matcher(cols[every], firm.tolist(), read.tolist())
+            step = _match_step(len(every), len(firm))
+            for lo in range(0, len(ks), step):
+                add(back.matches(every, ks, matcher, sight, places, lo, min(lo + step, len(ks)),
+                                 floor, reach))  # fmt: skip
+            top_r = np.argsort(-beta[every])[:200]
+            top_k = np.argsort(-rank[ks])[:200]
+            cheap = np.argsort(-rank[ks])[: self.s.misread_readings]
+            for rows, kk in (
+                (every[np.repeat(top_r, len(top_k))], np.tile(top_k, len(top_r))),
+                (np.repeat(every, len(cheap)), np.tile(cheap, len(every))),
+            ):
+                add(back.pairs(rows, kk, ks, sight, places, floor, reach))
+            return floor
+        step = max(1, int(2e6 // (len(ks) * (1 if places is None else len(point.facelets)))))
+        for lo in range(0, len(every), step):
+            add(back.pairs(every[lo : lo + step], None, ks, sight, places, floor, reach))
+        return floor
 
     def relist(self, w: _Window, width: int) -> None:
         w.cands = _enumerate(w.positions, self.s, width, self.lm)
@@ -1782,25 +1883,30 @@ class _Search:
         stretch ``j`` best (aligned anywhere in it), each followed by every insert of the next
         pair (``cfop.pair_solutions``). Where the reader saw nothing for long, two pairs can
         fall between checkpoints."""
-        s = self.s
+        s, rust = self.s, fast.heal()
         firsts = [q for q in firsts if q]
         if len(firsts) > s.chain_first:
             positions = self.windows[j].positions
             fit = np.full(len(firsts), -np.inf)
+            if rust is not None:
+                fit = _fast_positions(rust, positions, s).best(_padded(firsts))
             by_length: dict[int, list[int]] = {}
-            for k, q in enumerate(firsts):
+            for k, q in enumerate(firsts if rust is None else ()):
                 by_length.setdefault(len(q), []).append(k)
             for n, ks in by_length.items():
                 mv = np.array([firsts[k] for k in ks], np.int64).reshape(len(ks), n)
                 best, _ = _align_many(mv, positions, s)
                 fit[ks] = best[:, :, n].max(1)
             firsts = [firsts[k] for k in np.argsort(-fit)[: s.chain_first] if np.isfinite(fit[k])]
-        out = []
-        for q in firsts:
-            perm, nh = _compose(np.array([q], np.int64), hold)
-            after = perm[0][state].astype(np.uint8)
-            out += [q + r for r in cfop.pair_solutions(after, int(nh[0])) if r]
-        return out
+        if not firsts:
+            return []
+        perm, nh = _compose(_padded(firsts), hold)
+        after = perm[:, state].astype(np.uint8)
+        if rust is not None:
+            then = rust.pair_solutions(np.ascontiguousarray(after), nh.tolist(), 2, 20000)
+        else:
+            then = [cfop.pair_solutions(a, int(h)) for a, h in zip(after, nh, strict=True)]
+        return [q + r for q, rs in zip(firsts, then, strict=True) for r in rs if r]
 
     def _remember(self, kept: list[tuple[int, ...]], source: dict) -> None:
         """For each offered sequence, the rest of it after each of its first moves, by the
@@ -1886,6 +1992,24 @@ class _Search:
         for k, q in enumerate(sequences):
             by_length.setdefault(len(q), []).append(k)
         extra = np.zeros(len(sequences)) if bonus is None else np.asarray(bonus, float)
+        if (rust := fast.heal()) is not None and len(sequences):
+            index, got = _fast_positions(rust, positions, s).place(
+                _padded(sequences), ends.tolist(), keep,
+                np.ascontiguousarray(s.shown_weight * extra))  # fmt: skip
+            parts = []
+            for w, (moves, scores, acts) in zip(ws, got, strict=True):
+                n = (moves != NO_MOVE).sum(1).tolist()
+                acts = acts.reshape(len(moves), len(w.positions), WIDE)
+                parts.append(
+                    {
+                        tuple(q[:k]): (score, act)
+                        for q, k, score, act in zip(
+                            moves.tolist(), n, scores.tolist(), acts, strict=True
+                        )
+                    }
+                )
+            self._add_parts(ws, parts, floor)
+            return [tuple(int(m) for m in sequences[k]) for k in index]
         placed = []  # (rank, moves, how, score at each stretch's end)
         for n, index in by_length.items():
             seqs = np.array([sequences[k] for k in index], np.int64).reshape(len(index), n)
@@ -1911,6 +2035,13 @@ class _Search:
                     score = _part_score(w.positions, part, s)
                     if key not in parts[i] or parts[i][key][0] < score:
                         parts[i][key] = (score, part.copy())
+        self._add_parts(ws, parts, floor)
+        return kept
+
+    @staticmethod
+    def _add_parts(ws: list[_Window], parts: list[dict], floor: tuple[float, float] | None) -> None:
+        """``_place``'s parts (per stretch: moves -> (reading score, acts)) as readings of their
+        stretches, where they read better than what is there."""
         for w, got in zip(ws, parts, strict=True):
             lift = 0.0
             if got and floor is not None and w.end is not None and w.end.start == floor[0]:
@@ -1919,7 +2050,6 @@ class _Search:
             for key, (score, part) in got.items():
                 if key not in w.extra or w.extra[key][0] < score + lift:
                     w.extra[key] = (score + lift, part)
-        return kept
 
     # -- one stretch
     def _scores(self, layer: _Layer, c: Candidates, rows: np.ndarray, ks: np.ndarray,
@@ -1963,12 +2093,15 @@ class _Search:
         perm: np.ndarray,
         nh: np.ndarray,
         beam: int,
+        forward=None,
     ) -> tuple[np.ndarray, ...]:
         """(rows, readings, scores) worth keeping for the states ``rows`` (one hold)."""
         s, c, point = self.s, w.used, w.end
         n, k = len(rows), len(c)
         reach = s.margin
         seen = point is not None and len(point.facelets) > 0
+        if forward is not None and point is not None:
+            return self._fast_pairs(forward, layer, c, point, rows, perm, nh, beam)
         inv = _inverse(perm) if seen else None
         at = None
         if seen:
@@ -2045,16 +2178,88 @@ class _Search:
         ok = sc >= sc.max() - reach
         return r[ok], kk[ok], sc[ok]
 
+    def _fast_forward(self, layer: _Layer, c: Candidates, point: Checkpoint | None):
+        """A stretch's states and readings, for the Rust part: (module, them, the move prior, the
+        checkpoint's colours); None without it."""
+        rust = fast.heal()
+        if rust is None or point is None:
+            return None
+        whole = lambda x, t: np.ascontiguousarray(x, t)  # noqa: E731
+        seen = len(point.facelets) > 0
+        of = rust.Forward(
+            whole(layer.alpha, np.float64), whole(layer.ctx, np.int64),
+            whole(_group_of(layer.stage, self.s.prior), np.int64),
+            whole(layer.cols, np.uint8) if seen else None, whole(c.read, np.float64),
+            whole(c.lm, np.float64), whole(c.first, np.int64), whole(c.at, np.int64),
+            whole(c.z, np.float64),
+        )  # fmt: skip
+        prior = rust.Prior(whole(self.lm, np.float64), _again(), self.s.lm_weight)
+        return rust, of, prior, point.fast(rust) if seen else None
+
+    def _fast_pairs(self, forward, layer: _Layer, c: Candidates, point: Checkpoint,
+                    rows: np.ndarray, perm: np.ndarray, nh: np.ndarray, beam: int):  # fmt: skip
+        """``_pairs`` before a checkpoint, scored by the Rust part in the same chunks."""
+        rust, of, prior, seen = forward
+        n, k, reach = len(rows), len(c), self.s.margin
+        ahead = layer.ahead if layer.ahead is not None else np.zeros(len(layer.alpha))
+        places = None
+        if seen is not None:
+            places = rust.Places(perm, nh, point.facelets.tolist(), True)
+        got, floor = [], -np.inf
+        if seen is None or n * k <= self.BRUTE:
+            step = max(1, int(4e6 // max(k * (len(point.facelets) if seen is not None else 1), 1)))
+            for lo in range(0, n, step):
+                r, kk, sc, best, _ = of.block(prior, rows[lo : lo + step], seen, places, floor,
+                                              reach)  # fmt: skip
+                floor = max(floor, best - reach)
+                if seen is None and len(sc) > 4 * beam:
+                    ok = _top_either(sc, sc + ahead[r], 2 * beam)  # the parent's look-ahead
+                    r, kk, sc = r[ok], kk[ok], sc[ok]
+                got.append((r, kk, sc))
+            return tuple(np.concatenate(x) for x in zip(*got, strict=True))
+        firm = np.flatnonzero(point.sure >= 0.8)
+        read = point.logl[firm, :6].argmax(1)
+        matcher = rust.Matcher(layer.cols[rows], firm.tolist(), read.tolist())
+        step = _match_step(n, len(firm))
+        top_r = np.argsort(-layer.alpha[rows])[:200]
+        top_k = np.argsort(-c.rank)[:200]
+        cheap = np.argsort(-c.rank)[: self.s.misread_readings]  # any state may pass a misread one
+        chunks = itertools.chain(
+            (of.matches(prior, rows, matcher, seen, places, lo, min(lo + step, k), floor, reach)
+             for lo in range(0, k, step)),
+            (of.pairs(prior, r, kk, seen, places, floor, reach) for r, kk in (
+                (rows[np.repeat(top_r, len(top_k))], np.tile(top_k, len(top_r))),
+                (np.repeat(rows, len(cheap)), np.tile(cheap, len(rows))))),
+        )  # fmt: skip
+        for r, kk, sc, best, looked in chunks:
+            if not looked:
+                continue
+            floor = max(floor, best - reach)
+            got.append((r, kk, sc))
+            if sum(len(g[2]) for g in got) > 16 * beam:
+                # ``_step`` keeps at most the best 4 beams by score and by look-ahead
+                r, kk, sc = (np.concatenate(x) for x in zip(*got, strict=True))
+                keep = sc >= floor
+                r, kk, sc = r[keep], kk[keep], sc[keep]
+                ok = _top_either(sc, sc + ahead[r], 8 * beam)
+                got = [(r[ok], kk[ok], sc[ok])]
+        if not got:
+            return np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
+        r, kk, sc = (np.concatenate(x) for x in zip(*got, strict=True))
+        ok = sc >= sc.max() - reach
+        return r[ok], kk[ok], sc[ok]
+
     def _step(self, layer: _Layer, w: _Window, ahead=None) -> _Layer:
         s, c, point = self.s, w.used, w.end
         blank = point is not None and not len(point.facelets)
         beam = self.beam * (BLANK_BEAM if blank else 1)
         found, made = [], {}
+        forward = self._fast_forward(layer, c, point)
         for h in np.unique(layer.holds):
             rows = np.flatnonzero(layer.holds == h)
             perm, nh = _compose(c.moves, int(h))
             made[int(h)] = (perm, nh)
-            found.append(self._pairs(layer, w, rows, perm, nh, beam))
+            found.append(self._pairs(layer, w, rows, perm, nh, beam, forward))
         prow = np.concatenate([f[0] for f in found]).astype(np.int64)
         pcand = np.concatenate([f[1] for f in found]).astype(np.int64)
         score = np.concatenate([f[2] for f in found])
@@ -2063,8 +2268,7 @@ class _Search:
         keep = np.flatnonzero(score >= score.max() - s.margin)
         if len(keep) > 8 * beam:
             guide = score[keep] + (0.0 if layer.ahead is None else layer.ahead[prow[keep]])
-            by_score = keep[np.argpartition(-score[keep], 4 * beam)[: 4 * beam]]
-            keep = np.unique(np.r_[by_score, keep[np.argpartition(-guide, 4 * beam)[: 4 * beam]]])
+            keep = keep[_top_either(score[keep], guide, 4 * beam)]
         prow, pcand, score = prow[keep], pcand[keep], score[keep]
         states = np.empty((len(keep), 20), np.uint8)
         holds = np.empty(len(keep), np.int64)

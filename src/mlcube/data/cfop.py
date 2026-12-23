@@ -17,6 +17,7 @@ from functools import cache
 
 import numpy as np
 
+from mlcube import fast
 from mlcube.moves.hold import HOLD_INDEX, HOLDS, Hold, Sighting
 from mlcube.moves.notation import Move, parse_sequence
 from mlcube.moves.turns import TimedMove
@@ -253,6 +254,10 @@ def cross_solutions(state: np.ndarray, hold: int, colour: int = 0, extra: int = 
     held from ``hold``. When the colour is not at the bottom, the cube is turned first (the
     fewest rotations to each hold that has it there). Fewer extra turns when that would give
     more than ``limit``."""
+    if fast.heal() is not None:
+        rows = cross_array(state, hold, colour, extra, cap, limit)
+        lengths = (rows != NO_MOVE).sum(1).tolist()
+        return [tuple(q[:n]) for q, n in zip(rows.tolist(), lengths, strict=True)]
     dist, edges, table, power = _cross_distances(colour)
     dist = dist.tobytes()  # indexing bytes with ints is fast
     p = [int(x) for x in power]
@@ -279,6 +284,45 @@ def cross_solutions(state: np.ndarray, hold: int, colour: int = 0, extra: int = 
                 break
         out += [spin + f for f in found]
     return out
+
+
+def cross_array(state: np.ndarray, hold: int, colour: int = 0, extra: int = 3, cap: int = 11,
+                limit: int = 100_000) -> np.ndarray:  # fmt: skip
+    """``cross_solutions`` as one array, a row each, padded with ``NO_MOVE``."""
+    rust = fast.heal()
+    if rust is None:
+        got = cross_solutions(state, hold, colour, extra, cap, limit)
+        out = np.full((len(got), max([len(q) for q in got], default=1) or 1), NO_MOVE, np.int64)
+        for i, q in enumerate(got):
+            out[i, : len(q)] = q
+        return out
+    dist, edges, table, power = _cross_distances(colour)
+    at = [int(x) for x in table[np.asarray(state)[edges]]]
+    places = sorted({f for i in range(8, 20) for f in PLACES[i]})
+    small = np.full(54, 0, np.int64)
+    small[places] = np.arange(24)
+    fewest = int(dist[np.dot(at, power)])
+    parts = []
+    for target, spin in sorted(_rotations(hold).items(), key=lambda kv: len(kv[1])):
+        if BOTTOM[target] != colour or (BOTTOM[hold] == colour and target != hold):
+            continue
+        steps = [(i, i // 3, small[PERMS[_PERM_OF[i, target]][places]].tolist())
+                 for i in FACE_TURNS]  # fmt: skip
+        found = None
+        for more in range(extra + 1):
+            bound = min(fewest + more, cap)
+            these = rust.crosses(at, steps, dist, bound, limit)
+            if these is None:  # too many: keep the shorter ones
+                break
+            found = these
+            if bound >= cap:
+                break
+        if found is not None and len(found):
+            turned = np.tile(np.array(spin, np.int64), (len(found), 1))
+            parts.append(np.hstack([turned, found]))
+    width = max([x.shape[1] for x in parts], default=1)
+    pad = [np.pad(x, ((0, 0), (0, width - x.shape[1])), constant_values=NO_MOVE) for x in parts]
+    return np.concatenate(pad) if pad else np.full((0, 1), NO_MOVE, np.int64)
 
 
 def _crosses(at: tuple, steps: list, dist: bytes, p: list[int], bound: int,
@@ -324,6 +368,9 @@ def pair_solutions(state: np.ndarray, hold: int, depth: int = 2,
     shortest first; ``depth`` + 1 inserts from a turn of the cube that finds none with
     ``depth`` (people rather do one more insert than turn the cube). Empty when the cross is not
     solved at the bottom."""
+    if (rust := fast.heal()) is not None:
+        states = np.asarray(state, np.uint8).reshape(1, 20)
+        return rust.pair_solutions(states, [int(hold)], depth, limit)[0]
     state = np.asarray(state)
     bottom = int(BOTTOM[hold])
     _, pairs, _ = _stage_tables()
@@ -379,6 +426,24 @@ def pair_solutions(state: np.ndarray, hold: int, depth: int = 2,
                         found.add(_tidy(f"{spin} {' '.join(steps[::-1])}"))
     seqs = {tuple(MOVE_INDEX[m] for m in parse_sequence(t)) for t in found}
     return sorted(seqs, key=lambda q: (len(q), q))[:limit]
+
+
+def fast_tables() -> tuple:
+    """What the Rust part (``mlcube.fast``) needs to know of the cube, in the order it asks."""
+
+    def moves(text: str) -> list[int]:
+        return [MOVE_INDEX[m] for m in parse_sequence(text)]
+
+    slots = ("FR", "FL", "BR", "BL")  # their bits, in this order
+    triggers = [
+        [moves(t) for t, _ in _triggers({x for i, x in enumerate(slots) if k >> i & 1}, False)]
+        for k in range(16)
+    ]
+    pairs = _stage_tables()[1]
+    return (PERMS, _PERM_OF, NEXT_HOLD, np.ascontiguousarray(HELD_AT), HOME, PLACES,
+            [m.turns for m in MOVES], [int(b) for b in BOTTOM], pairs.tolist(),
+            [_cross_edges(c) for c in range(6)], triggers,
+            [moves(t) for t in ("", "y", "y'", "y2")], [moves(t) for t in BETWEEN])  # fmt: skip
 
 
 # ---- algorithms ------------------------------------------------------------------------------

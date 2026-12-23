@@ -51,6 +51,9 @@ class EchoModel:
     def probabilities(self, features):
         return _probs(features[:, 0].astype(int))
 
+    def middle(self, features):
+        return self.probabilities(features)[self.context]
+
 
 def test_streaming_gives_the_same_moves_as_reading_the_whole_clip():
     symbols = [0] * 5 + [7] * 3 + [0] * 2 + [7] * 2 + [12] * 4 + [0] * 3 + [3]
@@ -127,6 +130,9 @@ class HalfSure(EchoModel):
         doubt = features[:, 0] == 9
         p[doubt, 9], p[doubt, BLANK] = 0.5, 0.4
         return p
+
+    def middle(self, features):
+        return self.probabilities(features)[self.context]
 
 
 def test_weighing_nothing_more_drops_a_half_heard_move():

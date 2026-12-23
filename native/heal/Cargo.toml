@@ -1,0 +1,31 @@
+[package]
+name = "fastqubes-heal"
+version = "0.2.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "The hot loops of healing's search (mlcube.moves.heal), on every performance core"
+
+[lib]
+name = "_heal"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["module"]
+# Off for `cargo test`, which needs a real Python to link with.
+module = ["pyo3/extension-module"]
+
+[dependencies]
+numpy = "0.30"
+pyo3 = { version = "0.30", features = ["abi3-py312"] }
+rayon = "1.12"
+
+[build-dependencies]
+pyo3-build-config = "0.30"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "none" # stripped by Rust 1.93, macOS 27 will not load it ("mis-aligned LINKEDIT string pool")
+
+[profile.release.build-override]
+strip = "none"

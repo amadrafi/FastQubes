@@ -39,6 +39,9 @@ class Echo:
         p[np.arange(len(features)), features[:, 0].astype(int)] = 0.9
         return p
 
+    def middle(self, features):
+        return self.probabilities(features)[self.context]
+
 
 def _read(reader, tokens, cubes=None, t0=0.0):
     out = []
@@ -118,6 +121,9 @@ class Doubtful(Echo):
         p[np.arange(len(k)), k % 100] = np.where(k >= 100, 0.6, 0.9)
         p[k >= 100, 0] = 0.35
         return p
+
+    def middle(self, features):
+        return self.probabilities(features)[self.context]
 
 
 def test_a_doubtful_move_that_undoes_the_last_is_left_out():

@@ -42,3 +42,7 @@ wandb/
 # Cloudflare
 .wrangler/
 node_modules/
+
+# Native builds
+target/
+src/mlcube/_heal.abi3.so
