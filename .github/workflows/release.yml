@@ -58,6 +58,7 @@ jobs:
       - name: Install the bottle as people do, and test it
         run: |
           brew uninstall fastqubes
+          brew trust --tap amadrafi/tap # asked for a file; the full name is trusted when typed
           brew install ./fastqubes-*.bottle.tar.gz
           brew test amadrafi/tap/fastqubes
           fastqubes --help > /dev/null
