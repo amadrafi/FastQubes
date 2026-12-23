@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import subprocess
 import threading
 import time
 from collections import deque
@@ -724,6 +725,32 @@ class TimerApp:
             self.set_settings({"video_gb": 0})
         self._sessions_changed()
         return got
+
+    def storage(self) -> dict:
+        """Where the solves are and the space their files take, in bytes; of it the videos'."""
+        total = videos = 0
+        try:
+            files = list(self.folder.iterdir())
+        except FileNotFoundError:  # no solve saved yet
+            files = []
+        for path in files:
+            try:
+                size = path.stat().st_size if path.is_file() else 0
+            except FileNotFoundError:  # deleted meanwhile
+                continue
+            total += size
+            videos += size if path.suffix == ".mp4" else 0
+        return {"folder": str(self.folder.resolve()), "bytes": total, "video_bytes": videos}
+
+    def open_folder(self) -> None:
+        """Shows the solves' folder in Finder."""
+        folder = self.folder.resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        done = subprocess.run(
+            ["/usr/bin/open", str(folder)], capture_output=True, text=True, timeout=10
+        )
+        if done.returncode:
+            raise RuntimeError(done.stderr.strip() or f"could not open {folder}")
 
     def _sessions_changed(self) -> None:
         current = self.sessions.current

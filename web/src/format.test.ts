@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { clockText, fmt, fmtResult, passOf, pct, place, queueInfo, roughly } from './format';
+import { clockText, fmt, fmtBytes, fmtResult, passOf, pct, place, queueInfo, roughly } from './format';
 
 test('singles are cut to hundredths, averages rounded', () => {
   expect(fmt(9.879)).toBe('9.87');
@@ -30,4 +30,9 @@ test('a solve in the healing queue', () => {
   expect(queueInfo(queue, 'a')).toEqual({ kind: 'current', progress: null, stage: 'reading', paused: false });
   expect(queueInfo(queue, 'b')).toEqual({ kind: 'queued', position: 1, wait: 9, paused: false });
   expect([queueInfo(queue, 'c'), queueInfo(null, 'a')]).toEqual([null, null]);
+});
+
+test('space on disk is in decimal MB, then GB', () => {
+  expect([0, 1, 340.2e6, 999e6].map(fmtBytes)).toEqual(['0 MB', '1 MB', '340 MB', '999 MB']);
+  expect([999.5e6, 1e9, 1.72e9, 23e9].map(fmtBytes)).toEqual(['1.0 GB', '1.0 GB', '1.7 GB', '23.0 GB']);
 });

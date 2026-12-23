@@ -1,8 +1,9 @@
 import { type ReactNode, useState } from 'react';
-import { saveSettings } from '../actions';
+import { openSolvesFolder, saveSettings } from '../actions';
 import { api } from '../api';
+import { fmtBytes } from '../format';
 import { get } from '../store';
-import type { Settings } from '../types';
+import type { Settings, SolveStorage } from '../types';
 import { DialogTop, Segmented } from './bits';
 import { modalOpen, openModal } from './dialogs';
 
@@ -68,7 +69,16 @@ function Choice<K extends 'start_mode' | 'solve_display'>({ label, about, name, 
   );
 }
 
-function SettingsDialog({ st, cameras, close }: { st: Settings; cameras: { options: Options<string>; now: string }; close: () => void }) {
+/** "1.7 GB, of which 1.6 GB is videos." */
+function spaceText(storage: SolveStorage | null): string {
+  if (!storage) return 'The space used could not be measured.';
+  const videos = storage.video_bytes ? `, of which ${fmtBytes(storage.video_bytes)} is videos` : '';
+  return `${fmtBytes(storage.bytes)}${videos}.`;
+}
+
+function SettingsDialog({ st, cameras, storage, close }: {
+  st: Settings; cameras: { options: Options<string>; now: string }; storage: SolveStorage | null; close: () => void;
+}) {
   const [inspection, pickInspection] = useSaved(st.inspection, (v) => saveSettings({ inspection: v }));
   const [hold, pickHold, showHold] = useSaved(st.hold_time, (v) => saveSettings({ hold_time: v }));
   const kept: Options<number> = VIDEO_GB.some(([v]) => v === st.video_gb) ? VIDEO_GB : [...VIDEO_GB, [st.video_gb, `The newest ${st.video_gb} GB`]];
@@ -99,6 +109,13 @@ function SettingsDialog({ st, cameras, close }: { st: Settings; cameras: { optio
       <Row id="set-video" label="Solve videos to keep" about="When there are more, the oldest videos are deleted for good. Times and moves stay.">
         <Dropdown id="set-video" options={kept} start={st.video_gb} save={(video_gb) => saveSettings({ video_gb })} />
       </Row>
+      <div className="set-row">
+        <div className="set-text">
+          <div className="set-label">Solve data</div>
+          <div className="set-desc">{spaceText(storage)}</div>
+        </div>
+        <button type="button" className="btn" title={storage?.folder} onClick={() => void openSolvesFolder()}>Show in Finder</button>
+      </div>
       {window.FASTQUBES_APP && (
         <div className="set-row">
           <div className="set-text">
@@ -138,7 +155,10 @@ export async function openSettings() {
   if (modalOpen()) return;
   const got = await api<Partial<Settings>>('GET', '/api/settings').catch(() => get().snap?.settings);
   const st = { ...DEFAULTS, ...got };
-  const cameras = await cameraChoices(st.camera);
-  if (modalOpen()) return; // opened twice while the cameras were asked for
-  void openModal((close) => <SettingsDialog st={st} cameras={cameras} close={() => close()} />, { label: 'Settings', width: 520 });
+  const [cameras, storage] = await Promise.all([
+    cameraChoices(st.camera),
+    api<SolveStorage>('GET', '/api/storage').catch(() => null),
+  ]);
+  if (modalOpen()) return; // opened twice while these were asked for
+  void openModal((close) => <SettingsDialog st={st} cameras={cameras} storage={storage} close={() => close()} />, { label: 'Settings', width: 520 });
 }

@@ -627,6 +627,8 @@ async function handle(method, path, query, body) {
     return json({ ...settings });
   }
   if (path === '/api/cameras') return json({ cameras: ['Webcam above the desk', 'FaceTime HD Camera'], name: 'Webcam above the desk' });
+  if (path === '/api/storage') return json({ folder: '/Users/you/Library/Application Support/FastQubes/solves', bytes: 1.72e9, video_bytes: 1.64e9 });
+  if (path === '/api/storage/open') return json({ ok: true });
   if (path === '/api/sessions' && method === 'GET') return json(sessionList());
   if (path === '/api/sessions' && method === 'POST') {
     const id = `s${Date.now().toString(36)}`;

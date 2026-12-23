@@ -136,6 +136,8 @@ All JSON. Solve ids are the record file's stem (`solve_20261219_160501`).
 | `POST /api/sessions` | `{"name"}` -> new session, made current |
 | `POST /api/sessions/<id>` | `{"name"}` rename, or `{"current": true}` |
 | `POST /api/import` | `{"folder": path}` -> `{"added", "already", "unreadable", "videos", "kept_all"}`: copies in the solves of another folder (`analytics/transfer.py`): nothing here is overwritten, the folder is not changed, sessions go by name; `kept_all`: `video_gb` was set to 0, as the videos would not have fitted |
+| `GET /api/storage` | `{"folder": path, "bytes", "video_bytes"}`: where the solves are and the space their files take, of it the videos' |
+| `POST /api/storage/open` | shows that folder in Finder (no body: no other folder can be asked for) -> `{"ok": true}` |
 | `DELETE /api/sessions/<id>` | delete a session and its solves (the page confirms first) |
 | `GET /api/solves?session=<id>` | `{"solves": [summary, ...] newest first, "stats": stats}` |
 | `GET /api/solves/<id>` | detail (below) |

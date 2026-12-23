@@ -36,6 +36,12 @@ export function pct(fraction?: number | null): string {
   return `${Math.floor(Math.max(0, Math.min(1, fraction || 0)) * 100)}%`;
 }
 
+// Space on disk in decimal units, as Finder counts: "0 MB", "340 MB", "1.7 GB".
+export function fmtBytes(bytes: number): string {
+  const mb = Math.max(Math.round(bytes / 1e6), bytes > 0 ? 1 : 0); // a small file is not "0 MB"
+  return mb < 1000 ? `${mb} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+}
+
 export function ordinal(n: number): string {
   const tens = n % 100;
   const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
