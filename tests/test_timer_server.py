@@ -299,6 +299,50 @@ def test_camera_stream(served):
         assert jpeg[:2] == b"\xff\xd8" and jpeg[-2:] == b"\xff\xd9"
 
 
+def _watch(base, query):
+    """A camera stream, read up to its first picture."""
+    r = urllib.request.urlopen(f"{base}/camera.mjpg?{query}", timeout=5)
+    _picture(r)
+    return r
+
+
+def _picture(r):
+    assert r.readline() == b"--frame\r\n"
+    r.readline()
+    n = int(r.readline().split(b":")[1])
+    r.readline()
+    assert r.read(n + 2)[:2] == b"\xff\xd8"
+
+
+def test_a_page_has_one_camera_stream(served):
+    """Browsers keep streams the page has left (WebKit) and open 6 connections at most."""
+    app, base = served
+    _run(app, 0.1)
+    other, unnamed = _watch(base, "page=b&stream=1"), _watch(base, "")
+    mine = [_watch(base, f"page=a&stream={n}") for n in range(8)]
+    for r in mine[:-1]:
+        assert r.read() == b""  # ended by the server
+    _run(app, 0.2)
+    for r in (mine[-1], other, unnamed):
+        _picture(r)
+        r.close()
+
+
+def test_a_page_ends_its_camera_stream(served):
+    app, base = served
+    _run(app, 0.1)
+    stop = base + "/api/camera/stop"
+    old, new = _watch(base, "page=a&stream=1"), _watch(base, "page=a&stream=2")
+    assert old.read() == b""
+    assert _call(stop, "POST", {"page": "a", "stream": 1})[0] == 200  # late: not the newer one
+    _run(app, 0.2)
+    _picture(new)
+    assert _call(stop, "POST", {"page": "a", "stream": 2})[0] == 200
+    new.read()  # comes to an end
+    assert _call(stop, "POST", {"page": "a", "stream": 2})[0] == 200  # nothing left to end
+    assert _call(stop, "POST", {})[0] == 400
+
+
 def test_parse_range():
     assert parse_range("bytes=0-99", 1000) == (0, 99)
     assert parse_range("bytes=500-", 1000) == (500, 999)

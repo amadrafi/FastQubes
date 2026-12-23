@@ -607,6 +607,7 @@ async function handle(method, path, query, body) {
     ({ press, release, escape })[body.action]?.();
     return json({ ok: true });
   }
+  if (path === '/api/camera/stop') return json({ ok: true });
   if (path === '/api/scramble' && method === 'POST') {
     if (phase === 'idle' || phase === 'stopped') {
       if (body.action === 'prev' && scrIndex > 0) {
