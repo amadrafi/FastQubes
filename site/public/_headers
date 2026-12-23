@@ -1,0 +1,12 @@
+# Sent by Cloudflare with every file (Workers static assets).
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Cross-Origin-Opener-Policy: same-origin
+
+/demo.mp4
+  Cache-Control: public, max-age=86400
+/demo.jpg
+  Cache-Control: public, max-age=86400

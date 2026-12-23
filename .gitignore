@@ -38,3 +38,7 @@ models/**
 *.onnx
 runs/
 wandb/
+
+# Cloudflare
+.wrangler/
+node_modules/

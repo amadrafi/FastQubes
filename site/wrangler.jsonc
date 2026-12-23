@@ -1,0 +1,10 @@
+{
+  // The landing page on Cloudflare: files only, no code runs on a server (site/README.md).
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "fastqubes-site",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "cube.amadrafi.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
