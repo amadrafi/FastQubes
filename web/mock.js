@@ -311,7 +311,7 @@ function stats(list) {
 
 // ---- the timer ------------------------------------------------------------------------------
 
-const settings = { inspection: false, hold_time: 0.3, start_mode: 'scramble', solve_display: 'camera' };
+const settings = { inspection: false, hold_time: 0.3, start_mode: 'scramble', solve_display: 'camera', camera: null, view: 'overhead', video_gb: 5 };
 let phase = 'idle';
 let back = 'idle'; // where a released hold goes back to
 let holdAt = null, inspAt = null, runAt = null, pressedIdle = false;
@@ -627,6 +627,7 @@ async function handle(method, path, query, body) {
     }
     return json({ ...settings });
   }
+  if (path === '/api/cameras') return json({ cameras: ['Webcam above the desk', 'FaceTime HD Camera'], name: 'Webcam above the desk' });
   if (path === '/api/sessions' && method === 'GET') return json(sessionList());
   if (path === '/api/sessions' && method === 'POST') {
     const id = `s${Date.now().toString(36)}`;
@@ -665,7 +666,7 @@ async function handle(method, path, query, body) {
     } else if (s.penalty === 'DNF') {
       return json({ error: 'the solve is marked not solved (DNF)' }, 400);
     } else if (!WAITING.includes(s.status)) {
-      s.retry = s.status === 'failed';
+      s.retry = s.status === 'failed' || (s.status === 'unsure' && !s.stale);
       s.before = s.status;
       s.status = 'queued';
       s.asked = Date.now();

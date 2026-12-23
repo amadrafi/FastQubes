@@ -230,7 +230,7 @@ class SequenceModel:
     def __init__(self, path: str | Path):
         import torch
 
-        ckpt = torch.load(str(path), map_location="cpu", weights_only=False)
+        ckpt = torch.load(str(path), map_location="cpu", weights_only=True)
         self.name, self.config = Path(path).stem, ckpt["config"]
         blocks = self.config.get("blocks", BLOCKS)
         self.context, self.nets = context_of(blocks), []

@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=77", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "mlcube"
@@ -17,7 +17,23 @@ dependencies = [
     "scipy>=1.11",
 ]
 
+[project.urls]
+Source = "https://github.com/amadrafi/FastQubes"
+
+[project.scripts]
+fastqubes = "mlcube.web.main:main"
+
 [project.optional-dependencies]
+# What an installed timer runs with (site/install.sh): the exact versions it was tested with.
+app = [
+    "coremltools==9.0",
+    "kociemba==1.2.1",
+    "numpy==2.2.6",
+    "opencv-python==5.1.0.95",
+    "pillow==13.0.0",
+    "scipy==1.18.1",
+    "torch==2.15.0",
+]
 ml = [
     "coremltools>=8.0",
     "torch>=2.3",
@@ -32,11 +48,11 @@ dev = [
     "ruff>=0.6",
 ]
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.hatch.build.targets.wheel]
+packages = ["src/mlcube"]
 
-[tool.setuptools.package-data]
-"mlcube.web" = ["say.swift"]
+[tool.hatch.build.targets.wheel.force-include]
+"web" = "mlcube/web/page"  # a checkout serves web/ itself (mlcube.web.paths)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -6,7 +6,13 @@ export function h(tag, props = {}, ...children) {
     if (v === undefined || v === null || v === false) continue;
     if (k === 'class') el.className = v;
     else if (k === 'dataset') Object.assign(el.dataset, v);
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') {
+      // Custom properties (--c) are only taken by setProperty.
+      for (const [name, val] of Object.entries(v)) {
+        if (name.startsWith('--')) el.style.setProperty(name, val);
+        else el.style[name] = val;
+      }
+    }
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
     else if (k === 'html') el.innerHTML = v;
     else if (v === true) el.setAttribute(k, '');
@@ -34,7 +40,7 @@ const PATHS = {
     '<rect x="4" y="3.5" width="2.6" height="9" rx=".6" fill="currentColor" stroke="none"/><rect x="9.4" y="3.5" width="2.6" height="9" rx=".6" fill="currentColor" stroke="none"/>',
   'step-back': '<path d="M11.5 4v8L6 8z" fill="currentColor" stroke="none"/><path d="M4.5 4v8"/>',
   'step-forward': '<path d="M4.5 4v8L10 8z" fill="currentColor" stroke="none"/><path d="M11.5 4v8"/>',
-  'skip-start': '<path d="M3.5 3.5v9M13 4v8L7.5 8zM7.5 4v8L2 8" fill="none"/>',
+  'skip-start': '<path d="M13.5 4v8L9 8zM8.5 4v8L4 8z" fill="currentColor" stroke="none"/><path d="M2.5 4v8"/>',
   check: '<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>',
   verified: '<circle cx="8" cy="8" r="6.2"/><path d="M5.2 8.3 7.1 10.2 10.9 5.9"/>',
   unsure: '<circle cx="8" cy="8" r="6.2" stroke-dasharray="2.1 2.1"/><path d="M5.2 8.3 7.1 10.2 10.9 5.9"/>',
@@ -137,6 +143,10 @@ export function icon(name, size = 16) {
   return span;
 }
 
+export function sentence(text) {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+}
+
 // Seconds -> "9.87", "1:02.34". Singles are truncated to hundredths, as timers do; averages
 // are rounded. "DNF" passes through; null/undefined -> "–".
 export function fmt(sec, { round = false } = {}) {
@@ -170,7 +180,11 @@ export async function api(method, path, body) {
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(path, opts);
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(`${method} ${path}: ${res.status}`);
+    err.said = await res.json().then((r) => r?.error, () => null); // the server's own words
+    throw err;
+  }
   const text = await res.text();
   return text ? JSON.parse(text) : null;
 }

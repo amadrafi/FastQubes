@@ -13,15 +13,21 @@ import json
 import os
 from pathlib import Path
 
+from mlcube.moves.view import PRESETS
+
 DEFAULTS = {
     "inspection": False,
     "hold_time": 0.3,
     "start_mode": "scramble",
     "solve_display": "camera",
+    "camera": None,  # its name; None: the first one
+    "view": "overhead",  # where the camera is (``mlcube.moves.view.PRESETS``)
+    "video_gb": 0,  # the solves' videos kept, oldest deleted first; 0: all of them
 }
 START_MODES = ("scramble", "scan")
 SOLVE_DISPLAYS = ("camera", "timer", "small_camera")
 MAX_HOLD = 3.0  # seconds
+MAX_VIDEO_GB = 1000
 
 
 def check(changes: dict) -> dict:
@@ -43,6 +49,15 @@ def check(changes: dict) -> dict:
             raise ValueError(f"start_mode must be one of {', '.join(START_MODES)}")
         elif key == "solve_display" and value not in SOLVE_DISPLAYS:
             raise ValueError(f"solve_display must be one of {', '.join(SOLVE_DISPLAYS)}")
+        elif key == "camera":
+            if value is not None and not (isinstance(value, str) and 0 < len(value) <= 200):
+                raise ValueError("camera must be a camera's name, or null for the first one")
+        elif key == "view" and (not isinstance(value, str) or value not in PRESETS):
+            raise ValueError(f"view must be one of {', '.join(PRESETS)}")
+        elif key == "video_gb":
+            number = isinstance(value, int | float) and not isinstance(value, bool)
+            if not number or not 0 <= value <= MAX_VIDEO_GB:
+                raise ValueError(f"video_gb must be a number from 0 to {MAX_VIDEO_GB}")
         out[key] = value
     return out
 

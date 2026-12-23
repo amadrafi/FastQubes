@@ -15,6 +15,9 @@ def test_defaults_without_a_file(tmp_path):
         "hold_time": 0.3,
         "start_mode": "scramble",
         "solve_display": "camera",
+        "camera": None,
+        "view": "overhead",
+        "video_gb": 0,  # nothing is deleted unless asked for
     }
 
 
@@ -39,6 +42,13 @@ def test_update_saves_and_loads(tmp_path):
         {"start_mode": "camera"},
         {"solve_display": "big"},
         {"colour": "red"},
+        {"camera": ""},
+        {"camera": 0},
+        {"view": "below"},
+        {"view": ["overhead"]},
+        {"video_gb": -1},
+        {"video_gb": True},
+        {"video_gb": "5"},
     ],
 )
 def test_bad_values_change_nothing(tmp_path, bad):

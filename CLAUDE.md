@@ -86,6 +86,10 @@ python scripts/cube_app.py --video clip.mp4 --track --solves /tmp/solves   # cli
 python scripts/replay_solves.py [runs/solves] [--image out.png --at 5]     # past solves without the camera
 ```
 
+Release for Homebrew (`brew install amadrafi/tap/fastqubes`; steps in `packaging/homebrew/README.md`):
+`scripts/package_models.py` (models zip), `packaging/homebrew/make_formula.py` (formula, versions from the `app` extra),
+`.github/workflows/release.yml` (bottle, built on macOS 15). The landing page is `site/` (static, Cloudflare; `site/README.md`).
+
 ## Architecture
 
 Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cube.py`), so scripts and
@@ -125,9 +129,14 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   sessions and averages (`analytics/history.py` `Sessions`, `analytics/stats.py`), CFOP stages (`analytics/cfop.py`).
   The 8 / 12 s inspection alerts are WAV clips `web/voice.py` makes once with the Mac's best voice (`say.swift`,
   AVSpeechSynthesizer; browsers' own speech uses old voices that crackle), played with Web Audio.
+  The program itself is `web/main.py` (`scripts/cube_timer.py` in a checkout, the `fastqubes` command installed);
+  `web/paths.py` says where page, models and solves are in each case. `capture/webcam.py` `CameraSwitch` changes and
+  waits for cameras. Python opens the camera, never the page. The server refuses requests other sites make
+  (`server.py` `_guard`). `video_gb` (0 in a checkout: keep all) deletes the oldest videos.
   Healing runs only when asked on the solve page (Heal, Retry, Heal again, Stop: `POST /api/solves/<id>/heal`) through
   `ui/healer.py` `HealQueue` (first asked first, one worker process; removing a solve kills its worker). A heal
-  that does not solve from the video tries the live reading; a Retry also tries `healer.RETRIES`.
+  that does not solve from the video tries the live reading; a Retry (failed or unsure) also tries
+  `healer.RETRIES`; of an unsure solve it keeps a verified result, else the surest.
 - **Turn pipeline** (`moves/reader.py` is what the app calls; `cube_app.py` uses the newest models by default):
   `moves/turn_model.py` (`TurnModel`: 160 px crops of the current frame and 33 / 67 ms earlier, YOLO11n backbone; call it
   in time order) → inner features → `moves/sequence.py` (small CTC network, 7 frames of context each way; two quick flicks

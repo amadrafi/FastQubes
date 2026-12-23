@@ -228,10 +228,12 @@ export class SolvePage {
   }
 
   renderSpeed() {
+    const focused = this.speedEl.contains(document.activeElement);
     this.speedEl.replaceChildren(...SPEEDS.map((s, i) => h('button', {
       class: s === this.rate ? 'on' : '', role: 'radio', 'aria-checked': s === this.rate ? 'true' : 'false',
       title: `${s}× (${i + 1})`, onclick: () => this.setRate(s),
     }, `${s}×`)));
+    if (focused) this.speedEl.querySelector('.on')?.focus();
   }
 
   renderHead() {
@@ -301,8 +303,9 @@ export class SolvePage {
     items.push(h('div', { class: 'info-item scramble-item' }, h('span', { class: 'info-key' }, 'Scramble'), h('span', { class: 'info-val mono' }, d.scramble || d.record?.scramble || '–')));
     if (check) {
       const mode = check.mode === 'scan' ? 'scan' : 'scramble';
+      const status = { ok: 'Checked', mismatch: 'Does not match', unchecked: 'Not checked' }[check.status] || check.status;
       items.push(h('div', { class: 'info-item' }, h('span', { class: 'info-key' }, 'Start'),
-        h('span', { class: `info-val check-${check.status}` }, `${check.status}${check.note ? `: ${check.note}` : ''} (${mode})`)));
+        h('span', { class: `info-val check-${check.status}` }, `${status}${check.note ? `: ${check.note}` : ''} (${mode})`)));
     }
     if (typeof d.record?.inspection === 'number') {
       items.push(h('div', { class: 'info-item' }, h('span', { class: 'info-key' }, 'Inspection'), h('span', { class: 'info-val' }, `${d.record.inspection.toFixed(1)} s`)));
@@ -529,7 +532,7 @@ export class SolvePage {
       const all = s.end - s.start;
       const exec = all - (s.recognition || 0);
       const go = () => (Array.isArray(s.range) && this.list === 'moves' ? this.seekIndex(s.range[0]) : this.seek(s.start));
-      return h('tr', { dataset: { i: String(i) }, onclick: go, title: `Go to the start of ${s.name}` },
+      return h('tr', { dataset: { i: String(i) }, onclick: go, tabindex: '0', onkeydown: (e) => e.key === 'Enter' && go(), title: `Go to the start of ${s.name}` },
         h('th', {}, s.name),
         h('td', {}, fmtNum(all, 2)),
         h('td', { class: 'muted' }, fmtNum(s.recognition, 2)),
@@ -644,6 +647,9 @@ export class SolvePage {
     } else if (d.can_heal && d.heal_stale) {
       action = this.healButton('Heal again', 'start', 'Healed with other models than the current ones: heal it with these', '');
       facts.push('healed with older models');
+    } else if (d.can_heal && healing.status === 'unsure') {
+      action = this.healButton('Retry', 'start', 'Look for a surer healing: tries the other settings too and keeps a verified result, else the surest; takes longer', '');
+      facts.push(healing.retried ? 'retried with other settings too' : 'Retry looks for a surer healing');
     }
     const body = [h('span', {}, text), facts.length ? h('span', { class: 'heal-facts' }, facts.join(' · ')) : null];
     const cls = `${healing.status || ''} ${d.healed ? 'kept' : ''}`;

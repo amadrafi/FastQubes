@@ -108,7 +108,10 @@ A manual DNF sets `solved = False` (no healing; a healing under way or queued is
 from inspection keeps `solved`.
 
 Settings (`settings.json`, defaults): `{"inspection": false, "hold_time": 0.3,
-"start_mode": "scramble", "solve_display": "camera"}`.
+"start_mode": "scramble", "solve_display": "camera", "camera": null, "view": "overhead",
+"video_gb": 0}`. `camera` is a name (null: the first one); `camera` and `view` cannot be changed
+during a solve. `video_gb`: the oldest videos are deleted above it (0: all are kept; a newly
+installed app starts with 5). `live.camera_error` in the snapshot says why there is no picture.
 
 ## HTTP API
 
@@ -134,8 +137,15 @@ All JSON. Solve ids are the record file's stem (`solve_20261219_160501`).
 | `DELETE /api/solves/<id>` | delete record, trace, video and its place in the healing queue (a healing under way is ended) |
 | `GET /api/cube` | the cube model for the page's 3D cube (below) |
 | `GET /api/voice` | `{"ready": true, "voice": name, "clips": {"8": url, "12": url}}`, or `{"ready": false}` (with `making` or `error`): the spoken alerts |
+| `GET /api/cameras` | `{"cameras": [name], "name": the open one or null}`; empty for a clip |
 | `GET /api/voice/<key>.wav` | an alert's clip (16-bit WAV) |
 | `GET /video/<file>` | the video, with HTTP Range support (seeking needs it) |
+
+Other web sites are kept out (`server.py` `Handler._guard`): 403 unless `Host` is this server's
+(`127.0.0.1` or `localhost` with its port) and `Origin` / `Sec-Fetch-Site`, when sent, say the
+request came from its own page; only the page itself may be opened by a link from elsewhere. A
+body over 64 KiB is 413. Every answer has a Content-Security-Policy that runs only this server's
+files, so the page can have no inline script or `style="..."` text.
 
 State snapshot:
 
@@ -168,13 +178,14 @@ Healing (`docs/design/healing-v2.md`): `TimerApp(queue=HealQueue)`; the snapshot
 `healing`, `verified`, `unsure`, `failed`; null: never healed).
 
 A solve is healed only when asked for (a heal takes minutes and ~2-3 GB): the solve page's Heal
-button, Retry after `failed`, Heal again when it was healed with older models (`heal_stale`).
+button, Retry after `failed` or `unsure`, Heal again when it was healed with older models (`heal_stale`).
 Asking queues it, first asked first; `queue.json` keeps what was asked across a restart (a
 version 1 file, filled by the app itself, is not taken). A heal whose video read again does not
 reach solved is healed again from the live reading (the bar starts again, "· from the live
 reading" in its text). A Retry heals as usual and, when that fails again, tries
 `ui.healer.RETRIES` in turn (healing 4.0's assumptions, video then live), with "try k of n" in the
-progress text; the same healing of the same trace gives the same answer. Each attempt reports
+progress text; the same healing of the same trace gives the same answer. A Retry of an `unsure`
+solve makes every attempt until one is verified, else keeps the most confident. Each attempt reports
 with a `Progress` of its own: the queue takes a newer attempt's reports from 0. Stop / Cancel, a delete or a manual DNF take the solve out: its worker
 process is killed at once (SIGKILL, even while stopped for an attempt) and the next solve starts
 in a new one; nothing of it is written.

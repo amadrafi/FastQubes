@@ -58,7 +58,7 @@ class Facing:
     made: list = []
 
     def __init__(self, cube, start_state, view, palette):
-        self.cube, self.start_state, self.palette = cube, start_state, palette
+        self.cube, self.start_state, self.view, self.palette = cube, start_state, view, palette
         self.sightings, self.resets, self._next = [], 0, -1.0
         Facing.made.append(self)
 
@@ -619,6 +619,13 @@ def test_a_failed_healing_can_be_retried_and_healing_stopped(make):
     assert app.snapshot()["healing"] == [sid] and not app.queue._items[sid].retry
     app.heal(sid, "stop")
     assert app.snapshot()["healing"] == []
+    # unsure: tried with other settings too, unless healed with older models (Heal again)
+    for models, retry in ((app.queue.models.name, True), ("older", False)):
+        record.healing = {"status": "unsure", "models": models}
+        record.save(app.solve_path(sid))
+        app.heal(sid)
+        assert app.queue._items[sid].retry is retry
+        app.heal(sid, "stop")
     with pytest.raises(ValueError):
         app.heal(sid, "pause")
     with pytest.raises(KeyError):
@@ -776,3 +783,63 @@ def test_cube_model():
     assert set(model["moves"]) >= {"R", "Rw", "M", "x", "y", "z"}
     r = model["moves"]["R"]
     assert r["axis"] == [1, 0, 0] and r["layers"] == [1] and sorted(r["perm"]) == list(range(54))
+
+
+# ------------------------------------------------------------------ the camera's settings
+class Switch:
+    """``CameraSwitch``'s part the app uses."""
+
+    def __init__(self):
+        self.name, self.error, self.chosen = "Desk", None, []
+
+    def names(self):
+        return ["Desk", "Laptop"]
+
+    def select(self, want):
+        self.chosen.append(want)
+
+
+def test_the_camera_and_its_place_are_changed_from_the_page(make):
+    app = make()
+    assert app.cameras() == {"cameras": [], "name": None}  # a clip: nothing to choose
+    app.camera = Switch()
+    assert app.cameras() == {"cameras": ["Desk", "Laptop"], "name": "Desk"}
+    _run(app, 0.5)
+    app.set_settings({"camera": "Laptop"})
+    app.set_settings({"camera": None})
+    app.set_settings({"hold_time": 0.2})
+    assert app.camera.chosen == ["Laptop", 0]
+    app.set_settings({"view": "facing"})
+    _run(app, 0.6)
+    assert app.view.name == "facing" and app.facing.view.name == "facing"
+    app.camera.error = "Desk is not connected."
+    assert app.snapshot()["live"]["camera_error"] == "Desk is not connected."
+    app.input("press", 0.7)
+    _run(app, 1.2)
+    app.input("release", 1.2)
+    _run(app, 1.5)
+    with pytest.raises(ValueError, match="during a solve"):
+        app.set_settings({"view": "behind", "hold_time": 1.0})
+    assert app.get_settings()["view"] == "facing" and app.get_settings()["hold_time"] == 0.2
+
+
+def test_the_video_is_written_at_the_rate_the_camera_delivers(make):
+    app = make()
+    for rate, video in ((60, 60), (57, 60), (30, 30), (29, 30), (24.5, 24)):
+        app._stamps.clear()
+        assert app._rate() == 60  # not known yet: what was asked for
+        app._stamps.extend(i / rate for i in range(40))
+        assert app._rate() == video
+
+
+def test_old_videos_go_once_a_limit_is_set(make):
+    app = make()
+    app.folder.mkdir(exist_ok=True)
+    old = [app.folder / f"solve_20250101_00000{i}.mp4" for i in range(2)]
+    for path in old:
+        path.write_bytes(b"x" * 2000)
+    app._prune()
+    assert all(p.exists() for p in old)  # 0: all are kept
+    app.set_settings({"video_gb": 1e-6})
+    app._prune()
+    assert not old[0].exists() and old[1].exists()

@@ -7,7 +7,7 @@ import urllib.request
 
 import pytest
 
-from mlcube.web.server import TimerServer, _steady, parse_range
+from mlcube.web.server import MAX_BODY, TimerServer, _steady, parse_range
 
 from .test_timer_app import SCRAMBLES, _at, _run, _state, make  # noqa: F401 (fixture)
 
@@ -53,6 +53,54 @@ def test_server_listens_on_localhost_only(served):
     assert base.startswith("http://127.0.0.1:")
 
 
+def test_other_web_sites_can_neither_read_nor_act(served):
+    app, base = served
+    port = base.rsplit(":", 1)[1]
+    press = {"action": "press"}
+    # a name of theirs pointed at 127.0.0.1 (DNS rebinding): the camera, the state, the page
+    for path in ("/camera.mjpg", "/api/state", "/"):
+        for host in ("evil.example", f"evil.example:{port}", "127.0.0.1", "127.0.0.1:1"):
+            assert _call(base + path, headers={"Host": host})[0] == 403
+    # their page sends a request without asking first, or shows the camera in an <img>
+    for headers in (
+        {"Origin": "https://evil.example", "Content-Type": "text/plain"},
+        {"Origin": "null"},
+        {"Origin": "http://localhost:1"},
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Sec-Fetch-Site": "same-site"},  # another port of localhost
+    ):
+        assert _call(base + "/api/input", "POST", press, headers)[0] == 403
+    assert _call(base + "/camera.mjpg", headers={"Sec-Fetch-Site": "cross-site"})[0] == 403
+    assert app.snapshot()["phase"] == "idle"
+    # a link to the page works, and so does the page itself, by either name
+    assert _call(base + "/", headers={"Sec-Fetch-Site": "cross-site"})[0] == 200
+    for name in ("127.0.0.1", "localhost"):
+        own = {"Host": f"{name}:{port}", "Origin": f"http://{name}:{port}"}
+        own["Sec-Fetch-Site"] = "same-origin"
+        assert _call(base + "/api/state", headers=own)[0] == 200
+        assert _call(base + "/api/input", "POST", press, own)[0] == 200
+        assert _call(base + "/api/input", "POST", {"action": "escape"}, own)[0] == 200
+
+
+def test_bad_and_huge_bodies_are_refused(served):
+    app, base = served
+    for length in ("-1", "x", "1.5"):
+        status, body, _ = _call(base + "/api/input", "POST", None, {"Content-Length": length})
+        assert status == 400 and "Content-Length" in body["error"]
+    huge = {"Content-Length": str(MAX_BODY + 1)}  # refused before any of it is read
+    assert _call(base + "/api/settings", "POST", None, huge)[0] == 413
+
+
+def test_every_answer_has_the_security_headers(served):
+    app, base = served
+    for path in ("/", "/static/app.js", "/api/state", "/nowhere"):
+        headers = _call(base + path)[2]
+        assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+        assert headers["X-Content-Type-Options"] == "nosniff"
+        assert headers["Cross-Origin-Resource-Policy"] == "same-origin"
+        assert "Python" not in headers["Server"]
+
+
 def test_state_settings_input_and_scramble(served):
     app, base = served
     status, snap, _ = _call(base + "/api/state")
@@ -73,6 +121,12 @@ def test_state_settings_input_and_scramble(served):
     with pytest.raises(urllib.error.HTTPError) as err:
         urllib.request.urlopen(req, timeout=5)
     assert err.value.code == 400
+
+
+def test_cameras(served):
+    app, base = served
+    assert _call(base + "/api/cameras")[1] == {"cameras": [], "name": None}
+    assert _call(base + "/api/settings", "POST", {"view": "below"})[0] == 400
 
 
 def test_cube_model(served):

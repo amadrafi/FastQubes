@@ -5,7 +5,7 @@ import threading
 import cv2
 import numpy as np
 
-from mlcube.web.recorder import Recorder, frame_times_path, load_times
+from mlcube.web.recorder import Recorder, frame_times_path, load_times, prune_videos
 
 
 def _frame(i: int) -> np.ndarray:
@@ -81,3 +81,19 @@ def test_a_broken_encoder_is_reported_not_raised(tmp_path):
     rec.write(_frame(1), 0.1)
     assert rec.close() is None
     assert "no codec" in rec.error
+
+
+def test_the_oldest_videos_go_when_there_are_more_than_the_limit(tmp_path):
+    stems = [f"solve_20261220_12000{i}" for i in range(5)]
+    for stem in stems:
+        (tmp_path / f"{stem}.mp4").write_bytes(b"x" * 100)
+        (tmp_path / f"{stem}.json").write_text("{}")
+        np.save(tmp_path / f"{stem}.frames.npy", np.zeros(2))
+    (tmp_path / "holiday.mp4").write_bytes(b"x" * 1000)  # not ours
+    assert prune_videos(tmp_path, 250, keep={stems[0]}) == 2
+    left = sorted(p.stem for p in tmp_path.glob("solve_*.mp4"))
+    assert left == [stems[0], stems[3], stems[4]]  # the one waiting to be healed, the newest two
+    assert not (tmp_path / f"{stems[1]}.frames.npy").exists()
+    assert len(list(tmp_path.glob("*.json"))) == 5 and (tmp_path / "holiday.mp4").exists()
+    assert prune_videos(tmp_path, 1) == 2  # the newest stays whatever the limit
+    assert [p.stem for p in tmp_path.glob("solve_*.mp4")] == [stems[4]]

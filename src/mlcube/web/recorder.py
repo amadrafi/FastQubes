@@ -50,6 +50,23 @@ def load_times(video: str | Path) -> np.ndarray | None:
         return None
 
 
+def prune_videos(folder: str | Path, limit: float, keep: set[str] | frozenset = frozenset()) -> int:
+    """Delete the oldest solve videos (and their frame times) of ``folder`` until those left fit
+    in ``limit`` bytes. The newest one and the solves in ``keep`` (their ids) always stay, and so
+    do the solves themselves: only the pictures go. How many were deleted."""
+    newest_first = sorted(Path(folder).glob("solve_*.mp4"), reverse=True)  # names are dates
+    total, gone = 0, 0
+    for i, video in enumerate(newest_first):
+        size = video.stat().st_size
+        if i == 0 or video.stem in keep or total + size <= limit:
+            total += size
+            continue
+        video.unlink(missing_ok=True)
+        frame_times_path(video).unlink(missing_ok=True)
+        gone += 1
+    return gone
+
+
 def open_writer(path: Path, fps: float, size: tuple[int, int]) -> cv2.VideoWriter:
     """An H.264 writer through FFmpeg at ``BITRATE`` (where OpenCV can set it: 5.x); raises if it
     cannot be opened."""

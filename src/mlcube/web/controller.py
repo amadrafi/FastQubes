@@ -50,7 +50,7 @@ from mlcube.state.inference import CORNER_FACELETS, EDGE_FACELETS
 from mlcube.ui.app import COLOURS, StageTimes, TurnTracking, scan_palette
 from mlcube.ui.healer import NEW, WAITING, healable, video_trace_path
 from mlcube.web.check import StartCheck, TurnWatch
-from mlcube.web.recorder import frame_times_path
+from mlcube.web.recorder import frame_times_path, prune_videos
 from mlcube.web.settings import SettingsStore
 from mlcube.web.timer import ATTEMPT, CANCEL, HOLD, START, STOP, Result, Timer
 
@@ -156,6 +156,7 @@ class TimerApp:
         # healing stage running meanwhile, capture time).
         self.frame_ms: deque[tuple[float, str, bool, bool, float]] = deque(maxlen=200_000)
         self.source: Callable[[], dict] | None = None  # the runner's counts (dropped frames)
+        self.camera = None  # a ``capture.webcam.CameraSwitch``; None: it cannot be changed
         self.errors: list[str] = []
 
         self._lock = threading.RLock()  # what the server's threads share with the analysis
@@ -285,10 +286,20 @@ class TimerApp:
         if self.make_recorder is not None:
             path = self.folder / f".attempt_{os.getpid()}_{self._attempts}.mp4"
             self.folder.mkdir(parents=True, exist_ok=True)
-            self.recorder = self.make_recorder(path, self.fps)
+            self.recorder = self.make_recorder(path, self._rate())
             for image, ts in self._ring:  # frames analysed before the event was known
                 if ts >= when:
                     self.recorder.write(image, ts)
+
+    def _rate(self) -> float:
+        """Frames a second for the next video: ``fps`` when the camera delivers it, else the
+        usual rate nearest to what it does deliver (many webcams stop at 30), so that the video
+        plays at the speed of the solve."""
+        with self._lock:
+            gaps = np.diff(list(self._stamps)[-60:])
+        if len(gaps) < 10 or not (gap := float(np.median(gaps))) > 0 or 1 / gap >= 0.9 * self.fps:
+            return self.fps
+        return float(min((10, 15, 20, 24, 25, 30, 50), key=lambda r: abs(r - 1 / gap)))
 
     def _start(self) -> None:
         if self._attempt is None:
@@ -531,12 +542,21 @@ class TimerApp:
                         recorder.save_times(final)
                     record.video = final.name
                     self.history.update(path, record)
+            self._prune()
             with self._lock:
                 self.last_solve = path.stem
                 self.solves_version += 1
         except Exception as err:  # noqa: BLE001
             log.exception("saving the solve failed")
             self._error(f"saving the solve failed: {type(err).__name__}: {err}")
+
+    def _prune(self) -> None:
+        """Keep the videos within the ``video_gb`` setting (0: all are kept)."""
+        limit = self.get_settings()["video_gb"]
+        if limit:
+            waiting = set(self.queue.waiting()) if self.queue is not None else set()
+            with self._files:
+                prune_videos(self.folder, limit * 1e9, waiting)
 
     def _reread(self, record: SolveRecord, trace, facing) -> None:
         """The whole solve read again from its trace (``TurnTracking.finish``'s last step, here
@@ -630,12 +650,25 @@ class TimerApp:
         if not isinstance(changes, dict):
             raise ValueError("settings must be an object")
         with self._lock:
-            mode = self.settings.values["start_mode"]
+            before = dict(self.settings.values)
+            if self.timer.in_attempt and {"camera", "view"} & set(changes):
+                raise ValueError("the camera cannot be changed during a solve")
             values = self.settings.update(changes)
             self.timer.inspection, self.timer.hold_time = values["inspection"], values["hold_time"]
-            if values["start_mode"] != mode:
+            if "view" in changes and values["view"] != self.view.name:
+                self.view = SolverView(values["view"])
                 self._refresh = True
+            if values["start_mode"] != before["start_mode"]:
+                self._refresh = True
+            if "camera" in changes and self.camera is not None:
+                self.camera.select(values["camera"] if values["camera"] is not None else 0)
             return dict(values)
+
+    def cameras(self) -> dict:
+        """The cameras to choose from, and the one that is open (``name``; None: none is)."""
+        if self.camera is None:
+            return {"cameras": [], "name": None}
+        return {"cameras": self.camera.names(), "name": self.camera.name}
 
     # ---------------------------------------------------------------- sessions
     def list_sessions(self) -> dict:
@@ -809,8 +842,9 @@ class TimerApp:
 
     def heal(self, sid: str, action: str = "start") -> None:
         """``start``: queue the solve's healing (the page's Heal, Retry and Heal again; after a
-        failed healing it tries other settings too, ``ui.healer.heal_stage``). ``stop``: take it
-        out of the queue, ending the healing under way."""
+        failed healing, or an unsure one with the current models, it tries other settings too,
+        ``ui.healer.heal_stage``). ``stop``: take it out of the queue, ending the healing under
+        way."""
         if action not in ("start", "stop"):
             raise ValueError(f"unknown action {action!r}")
         if self.queue is None:
@@ -824,7 +858,8 @@ class TimerApp:
                 record = SolveRecord.load(path)
             if not healable(record):
                 raise ValueError(_unhealable(record))
-            retry = (record.healing or {}).get("status") == "failed"
+            status = (record.healing or {}).get("status")
+            retry = status == "failed" or (status == "unsure" and not self.queue.stale(record))
             with self._heal_lock:
                 self.queue.add(sid, NEW, retry=retry)
         self._advance_queue()  # starts it now if nothing runs; the page is told
@@ -887,6 +922,7 @@ class TimerApp:
                     **self._live,
                     "fps": round(fps, 1),
                     "camera": camera,
+                    "camera_error": getattr(self.camera, "error", None),
                     "dropped": source.get("dropped", 0),
                     "ms": {k: round(v, 1) for k, v in self.times.ms.items()},
                 },

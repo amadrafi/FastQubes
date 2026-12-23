@@ -8,8 +8,14 @@ MJPEG, the solves' videos with HTTP ranges and the spoken alerts' clips. Standar
     ...
     server.stop()
 
-Errors answer ``{"error": text}``: 400 for a bad request (``ValueError``), 404 for something
-that is not there (``KeyError``), 500 for anything else.
+Errors answer ``{"error": text}``: 400 for a bad request (``ValueError``), 403 for a request
+another site made (``Forbidden``), 404 for something that is not there (``KeyError``), 413 for a
+body over ``MAX_BODY``, 500 for anything else.
+
+127.0.0.1 keeps other machines out, not other web sites: a page open in the same browser can send
+requests here, or point a name of its own at 127.0.0.1 (DNS rebinding) and read the answers, the
+camera's picture among them. So ``Handler._guard`` takes only requests for this server's own names
+(``Host``) that this page, or no page, made (``Origin``, ``Sec-Fetch-Site``).
 """
 
 from __future__ import annotations
@@ -33,6 +39,16 @@ STATE_RATE = 30.0  # state events a second at most
 STATE_EVERY = 2.0  # seconds: a state event at least this often
 CAMERA_RATE = 30.0  # MJPEG frames a second
 CHUNK = 1 << 20  # bytes per write when sending a file
+MAX_BODY = 64 << 10  # bytes of a request's JSON: the page sends a few hundred at most
+# Sent with every answer: only this server's files run in the page, no other site may frame it or
+# load the camera, the videos or the API from it.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
 # Snapshot fields that change all the time; a change in them alone is no reason for an event
 # (the page runs its own clock between snapshots).
 VOLATILE = {"timer": ("elapsed", "inspection"), "live": ("fps", "ms", "tps")}
@@ -76,8 +92,17 @@ def parse_range(header: str, size: int) -> tuple[int, int] | None:
     return (first, last) if first <= last and first < size else None
 
 
+class Forbidden(Exception):
+    """A request another web site made."""
+
+
+class TooLarge(Exception):
+    """A request body over ``MAX_BODY``."""
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MLCubeTimer/1"
+    sys_version = ""
     protocol_version = "HTTP/1.1"
 
     @property
@@ -100,11 +125,32 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         log.debug("%s %s", self.address_string(), fmt % args)
 
+    def end_headers(self) -> None:
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
+        super().end_headers()
+
     # ---------------------------------------------------------------- routing
+    def _guard(self, method: str, path: str) -> None:
+        """``Forbidden`` unless the request is for this server's own name and came from its own
+        page or from no page (typed in, a script). Following a link here is fine: the page alone."""
+        port = self.server.server_address[1]
+        own = {f"{name}:{port}" for name in ("127.0.0.1", "localhost")}
+        if (self.headers.get("Host") or "").lower() not in own:
+            raise Forbidden("not this server's address")
+        origin = self.headers.get("Origin")
+        if origin is not None and origin.lower() not in {f"http://{name}" for name in own}:
+            raise Forbidden("asked for by another site")
+        opened = method in ("GET", "HEAD") and path in ("/", "/index.html")
+        site = self.headers.get("Sec-Fetch-Site", "none")  # browsers send it, pages cannot
+        if site not in ("same-origin", "none") and not opened:
+            raise Forbidden("asked for by another site")
+
     def _route(self, method: str) -> None:
         url = urlparse(self.path)
         path, query = unquote(url.path), parse_qs(url.query)
         try:
+            self._guard(method, path)
             if method in ("GET", "HEAD"):
                 self._get(path, query, head=method == "HEAD")
             elif method == "POST":
@@ -113,6 +159,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._delete(path)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
+        except Forbidden as err:
+            self.close_connection = True  # its body is not read
+            self._json({"error": str(err)}, 403)
+        except TooLarge as err:
+            self.close_connection = True
+            self._json({"error": str(err)}, 413)
         except KeyError as err:
             self._json({"error": f"not found: {err.args[0] if err.args else path}"}, 404)
         except ValueError as err:
@@ -135,6 +187,8 @@ class Handler(BaseHTTPRequestHandler):
             self._camera()
         elif path == "/api/settings":
             self._json(app.get_settings())
+        elif path == "/api/cameras":
+            self._json(app.cameras())
         elif path == "/api/sessions":
             self._json(app.list_sessions())
         elif path == "/api/solves":
@@ -191,7 +245,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------------------------------------------------------------- answers
     def _body(self) -> dict:
-        n = int(self.headers.get("Content-Length") or 0)
+        length = (self.headers.get("Content-Length") or "0").strip()
+        if not re.fullmatch(r"[0-9]{1,18}", length):
+            self.close_connection = True  # where the body ends is not known
+            raise ValueError(f"bad Content-Length {length!r}")
+        n = int(length)
+        if n > MAX_BODY:
+            raise TooLarge(f"the body is over {MAX_BODY} bytes")
         raw = self.rfile.read(n) if n else b""
         if not raw.strip():
             return {}

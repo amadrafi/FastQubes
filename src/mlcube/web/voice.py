@@ -106,7 +106,11 @@ class Swift:
         self.script, self.timeout = script, timeout
 
     def available(self) -> bool:
-        return sys.platform == "darwin" and bool(self.swift) and self.script.is_file()
+        if sys.platform != "darwin" or not self.swift or not self.script.is_file():
+            return False
+        # Without Xcode's tools /usr/bin/swift is a stub that asks to install them: do not run it.
+        done = subprocess.run(["xcode-select", "-p"], capture_output=True)
+        return done.returncode == 0
 
     def _run(self, *args: str) -> dict:
         done = subprocess.run(

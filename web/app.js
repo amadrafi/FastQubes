@@ -7,7 +7,7 @@ import { SolvePage } from './solve.js';
 import {
   api, closeTopModal, confirmDialog, fmt, fmtNum, fmtResult, h, HEAL_STATES, icon, isTyping,
   modalOpen, openModal, passOf, pct, place, progressBar, progressRing, promptDialog, queueInfo,
-  roughly, STEP_LABEL, toast,
+  roughly, sentence, STEP_LABEL, toast,
 } from './ui.js';
 
 if (new URLSearchParams(location.search).has('mock')) await import('./mock.js');
@@ -219,7 +219,7 @@ function renderCheck() {
       h('span', { class: `check-icon ${status}` }, glyph ? icon(glyph, 14) : h('span', { class: 'spin' })),
       h('span', { class: 'check-title' }, title),
       again),
-    h('p', { class: 'check-note' }, check.note || fallback),
+    h('p', { class: 'check-note' }, sentence(check.note) || fallback),
   ];
   if (status === 'scanning' && check.scan) {
     const scan = check.scan;
@@ -265,7 +265,10 @@ function renderLive() {
   const ok = !live.camera || live.camera === 'ok';
   badge.classList.toggle('bad', !ok);
   const fps = live.fps ? `${Math.round(live.fps)} fps` : '';
-  badge.textContent = ok ? fps : [fps, `camera ${live.camera}`].filter(Boolean).join(' · ');
+  badge.textContent = ok ? fps : [fps, live.camera === 'slow' ? 'quick turns may be missed' : `camera ${live.camera}`].filter(Boolean).join(' · ');
+  const down = live.camera_error || '';
+  $('camera-card').classList.toggle('down', !!down);
+  $('camera-off').textContent = down || 'Camera not available. Trying again…';
   for (const err of S.snap?.errors || []) {
     if (seenErrors.has(err)) continue;
     seenErrors.add(err);
@@ -501,12 +504,13 @@ function tick() {
             : `${last.moves} moves${last.tps ? ` · ${last.tps.toFixed(1)} TPS` : ''}${last.status === 'verified' ? ' · verified' : ''}`);
           hint += `${hint ? ' · ' : ''}${tracked}`;
         }
+        hint = sentence(hint);
       }
       break;
     }
     case 'scanning': {
       const msg = snap.check?.scan?.message;
-      hint = msg ? msg.charAt(0).toUpperCase() + msg.slice(1) : 'Scan the cube: show each face to the camera';
+      hint = sentence(msg) || 'Scan the cube: show each face to the camera';
       break;
     }
     default:
@@ -666,13 +670,13 @@ function closeMenu() {
 function openMenu() {
   if (menu) return closeMenu();
   const cur = S.snap?.session || S.sessions.current;
-  const item = (label, onclick, extra = {}) => h('button', { class: 'menu-item', role: 'menuitem', onclick: () => { closeMenu(); onclick(); }, ...extra }, label);
+  const item = (label, onclick, extra = {}) => h('button', { class: 'menu-item', role: 'menuitem', onclick: () => { closeMenu(); $('session-btn').focus(); onclick(); }, ...extra }, label);
   menu = h('div', { class: 'menu', role: 'menu' },
     ...S.sessions.sessions.map((s) => item(
       [h('span', { class: 'menu-check' }, s.id === cur ? icon('check', 14) : null), h('span', { class: 'menu-label' }, s.name), h('span', { class: 'menu-count' }, String(s.count ?? ''))],
       () => switchSession(s.id),
-      { 'aria-checked': s.id === cur ? 'true' : 'false' })),
-    h('div', { class: 'menu-sep' }),
+      { role: 'menuitemradio', 'aria-checked': s.id === cur ? 'true' : 'false' })),
+    h('div', { class: 'menu-sep', role: 'separator' }),
     item([h('span', { class: 'menu-check' }, icon('plus', 14)), h('span', { class: 'menu-label' }, 'New session')], newSession),
     item([h('span', { class: 'menu-check' }, icon('pencil', 14)), h('span', { class: 'menu-label' }, 'Rename session')], renameSession),
     item([h('span', { class: 'menu-check' }, icon('trash', 14)), h('span', { class: 'menu-label' }, 'Delete session')], deleteSession, { class: 'menu-item danger' }),
@@ -753,16 +757,51 @@ async function deleteSession() {
 
 // ---- settings and keys dialogs --------------------------------------------------------------
 
-function segmented(options, value, onPick) {
-  const wrap = h('div', { class: 'seg wide', role: 'radiogroup' });
+function segmented(label, options, value, onPick) {
+  const wrap = h('div', { class: 'seg wide', role: 'radiogroup', 'aria-label': label });
   const draw = (v) => {
     wrap.replaceChildren(...options.map(([val, label]) => h('button', {
       class: v === val ? 'on' : '', role: 'radio', 'aria-checked': v === val ? 'true' : 'false',
-      onclick: () => { draw(val); onPick(val); },
+      onclick: () => { draw(val); wrap.querySelector('.on')?.focus(); onPick(val); },
     }, label)));
   };
   draw(value);
   return wrap;
+}
+
+// Where the camera is (mlcube.moves.view): it decides which layer a turn on the picture is.
+const VIEWS = [
+  ['overhead', 'Above, facing you (best)'],
+  ['facing', 'In front, level with the cube'],
+  ['top_down', 'Above, from your side'],
+  ['behind', 'Over your shoulder'],
+];
+const VIDEO_GB = [[0, 'All of them'], [2, 'The newest 2 GB'], [5, 'The newest 5 GB'], [10, 'The newest 10 GB'], [20, 'The newest 20 GB']];
+
+// A drop-down; when saving fails it goes back to what is set.
+function dropdown(id, options, value, onPick) {
+  const el = h('select', { class: 'select', id }, ...options.map(([v, label], i) => h('option', { value: String(i) }, label)));
+  let set = Math.max(0, options.findIndex(([v]) => v === value));
+  el.selectedIndex = set;
+  el.addEventListener('change', async () => {
+    if (await onPick(options[el.selectedIndex][0])) set = el.selectedIndex;
+    else el.selectedIndex = set;
+  });
+  return el;
+}
+
+// The cameras connected now: the one set stays listed when it is not among them.
+async function cameraChoices(set) {
+  let got = { cameras: [], name: null };
+  try {
+    got = await api('GET', '/api/cameras');
+  } catch {
+    /* a server that cannot change it */
+  }
+  const names = [...new Set(got.cameras)];
+  const options = names.map((n) => [n, n]);
+  if (set && !names.includes(set)) options.unshift([set, `${set} (not connected)`]);
+  return { options, now: set || got.name || names[0] };
 }
 
 async function saveSettings(part) {
@@ -770,8 +809,10 @@ async function saveSettings(part) {
     const res = await api('POST', '/api/settings', part);
     if (S.snap && res) S.snap.settings = { ...S.snap.settings, ...res };
     renderPhase();
-  } catch {
-    toast('Could not save the setting', 'bad');
+    return true;
+  } catch (err) {
+    toast(sentence(err?.said) || 'Could not save the setting', 'bad');
+    return false;
   }
 }
 
@@ -783,7 +824,9 @@ async function openSettings() {
   } catch {
     /* use the snapshot's */
   }
-  st = { inspection: false, hold_time: 0.3, start_mode: 'scramble', solve_display: 'camera', ...(st || {}) };
+  st = { inspection: false, hold_time: 0.3, start_mode: 'scramble', solve_display: 'camera', view: 'overhead', video_gb: 0, ...(st || {}) };
+  const cams = await cameraChoices(st.camera);
+  if (modalOpen()) return; // opened twice while the cameras were asked for
   const toggle = h('input', { type: 'checkbox', class: 'switch', id: 'set-insp', checked: st.inspection });
   toggle.addEventListener('change', () => saveSettings({ inspection: toggle.checked }));
   const holdVal = h('span', { class: 'range-value' }, `${st.hold_time.toFixed(2)} s`);
@@ -793,20 +836,24 @@ async function openSettings() {
   const row = (label, desc, control, forId) => h('div', { class: 'set-row' },
     h('div', { class: 'set-text' }, h(forId ? 'label' : 'div', { class: 'set-label', for: forId }, label), h('div', { class: 'set-desc' }, desc)),
     control);
+  const kept = VIDEO_GB.some(([v]) => v === st.video_gb) ? VIDEO_GB : [...VIDEO_GB, [st.video_gb, `The newest ${st.video_gb} GB`]];
   let entry;
   const content = h('div', { class: 'dialog settings' },
     h('div', { class: 'dialog-top' }, h('h2', { class: 'dialog-title' }, 'Settings'),
       h('button', { class: 'btn icon-only ghost', 'aria-label': 'Close', onclick: () => entry.close(null) }, icon('x'))),
-    row('Inspection', '15 s countdown. +2 after 15 s, DNF after 17 s; spoken alerts at 8 and 12 s.', toggle, 'set-insp'),
+    cams.options.length ? row('Camera', '60 frames a second is best: at 30, quick turns are missed.', dropdown('set-camera', cams.options, cams.now, (v) => saveSettings({ camera: v })), 'set-camera') : null,
+    row('Camera position', 'Turns are named from where the camera sees the cube.', dropdown('set-view', VIEWS, st.view, (v) => saveSettings({ view: v })), 'set-view'),
+    row('Inspection', '15 s countdown. +2 after 15 s, DNF after 17 s; spoken alerts at 8 and 12\u00a0s.', toggle, 'set-insp'),
     row('Hold time', 'How long space must be held before the timer turns green.', h('div', { class: 'range' }, hold, holdVal), 'set-hold'),
     h('div', { class: 'set-block' },
       h('div', { class: 'set-label' }, 'Start state'),
       h('div', { class: 'set-desc' }, 'Where each solve’s starting cube comes from.'),
-      segmented([['scramble', 'Scramble, checked by camera'], ['scan', 'Scan each solve']], st.start_mode, (v) => saveSettings({ start_mode: v }))),
+      segmented('Start state', [['scramble', 'Scramble, checked by camera'], ['scan', 'Scan each solve']], st.start_mode, (v) => saveSettings({ start_mode: v }))),
     h('div', { class: 'set-block' },
       h('div', { class: 'set-label' }, 'During a solve'),
       h('div', { class: 'set-desc' }, 'What the screen shows while the timer runs.'),
-      segmented([['camera', 'Camera and moves'], ['timer', 'Timer only'], ['small_camera', 'Small camera']], st.solve_display, (v) => saveSettings({ solve_display: v }))),
+      segmented('During a solve', [['camera', 'Camera and moves'], ['timer', 'Timer only'], ['small_camera', 'Small camera']], st.solve_display, (v) => saveSettings({ solve_display: v }))),
+    row('Solve videos to keep', 'When there are more, the oldest videos are deleted for good. Times and moves stay.', dropdown('set-video', kept, st.video_gb, (v) => saveSettings({ video_gb: v })), 'set-video'),
   );
   entry = openModal(content, { label: 'Settings', width: 520 });
 }
@@ -867,6 +914,7 @@ function route() {
     S.page.destroy();
     S.page = null;
   }
+  if (!same) window.scrollTo(0, 0); // narrow windows scroll the page itself
   $('timer-view').hidden = next.view !== 'timer';
   $('solve-view').hidden = next.view !== 'solve';
   document.body.dataset.view = next.view;
