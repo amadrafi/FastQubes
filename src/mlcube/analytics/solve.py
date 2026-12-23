@@ -161,17 +161,28 @@ class SolveRecord:
 
     @property
     def held_state(self) -> str | None:
-        """The cube before the first move, as facelets seen by the solver."""
+        """The cube before the first of the best moves, as facelets seen by the solver."""
+        return self._held(self.best_moves)
+
+    def hold_for(self, moves: list[TimedMove]) -> Hold | None:
+        """How the cube was held before the first of ``moves``; None if unknown. Healed moves
+        are named from the hold healing found, which may correct ``hold``, the one the colours
+        suggested; ``hold`` is kept as it was seen, so that healing again starts from that."""
+        found = (self.healing or {}).get("hold")
+        if found and self.healed is not None and moves == self.healed:
+            return Hold.parse(found)
+        return self.hold
+
+    def _held(self, moves: list[TimedMove]) -> str | None:
         if self.start_state is None:
             return None
-        return (self.hold or Hold()).orient(self.start_state)
+        return (self.hold_for(moves) or Hold()).orient(self.start_state)
 
     def solves(self, moves: list[TimedMove] | None = None) -> bool | None:
         """Whether ``moves`` (default: the best ones) solve the cube; None if unknown."""
-        if self.held_state is None:
-            return None
         moves = self.best_moves if moves is None else moves
-        return is_solved(apply_sequence(self.held_state, [m.move for m in moves]))
+        held = self._held(moves)
+        return None if held is None else is_solved(apply_sequence(held, [m.move for m in moves]))
 
     @property
     def move_time(self) -> float:

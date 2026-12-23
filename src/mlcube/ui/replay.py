@@ -222,16 +222,17 @@ class Outcome:
 
 
 def outcome(record: SolveRecord, moves: list[TimedMove]) -> Outcome:
-    """Whether ``moves`` solve ``record``'s cube. Without a recorded hold every one of the 24 is
-    tried: moves that solve the cube from none of them are wrong whatever the hold was."""
+    """Whether ``moves`` solve ``record``'s cube, held as ``record.hold_for`` says. Without a
+    known hold every one of the 24 is tried: moves that solve the cube from none of them are
+    wrong whatever the hold was."""
     state = record.start_state
     if not state or len(state) != 54:
         return Outcome(None, None, None, None)
     perm = _permutation(moves)
     chars = np.array(list(state))
     plain = "".join(state[9 * i + 4] for i in range(6)) == "URFDLB"
-    held = None
-    for hold in [record.hold] if record.hold else [Hold(), *(h for h in HOLDS if h != Hold())]:
+    held, known = None, record.hold_for(moves)
+    for hold in [known] if known else [Hold(), *(h for h in HOLDS if h != Hold())]:
         # as held; a state whose centres are already turned is taken as held
         start = chars[_hold_permutation(hold)] if plain else chars
         n = out_of_place("".join(start[perm]))
@@ -241,7 +242,7 @@ def outcome(record: SolveRecord, moves: list[TimedMove]) -> Outcome:
             held = (n, start, hold)
             break
     n, start, hold = held
-    return Outcome(n == 0, n, "".join(start), hold, found=record.hold is None and n == 0)
+    return Outcome(n == 0, n, "".join(start), hold, found=known is None and n == 0)
 
 
 @cache
@@ -908,9 +909,10 @@ class HistoryScreen:
         t.draw(img, title, x0, lay.header_y, px(30), TEXT, "bold")
         r = e.record
         bits = [f"{r.view} camera"]
-        if r.hold is not None:
-            bits.append(f"held {COLOUR_NAME.get(r.hold.up, r.hold.up)} on top, "
-                        f"{COLOUR_NAME.get(r.hold.front, r.hold.front)} in front")  # fmt: skip
+        hold = r.hold_for(v.moves)
+        if hold is not None:
+            bits.append(f"held {COLOUR_NAME.get(hold.up, hold.up)} on top, "
+                        f"{COLOUR_NAME.get(hold.front, hold.front)} in front")  # fmt: skip
         bits.append(e.path.name)
         t.draw(img, "   ·   ".join(bits), x0, lay.header_y + px(34), px(16), FAINT)
         # as read / healed switch

@@ -6,7 +6,7 @@
   else from the moves alone. One solve at a time, in a process of its own, first asked first;
   the queue is kept in ``queue.json`` beside the solves, so that it survives a restart. A solve
   taken out while it is worked on (deleted, marked DNF, stopped) has its worker ended at once,
-  and the next one starts. A retry after a failed healing tries other settings too
+  and the next one starts. A retry after a failed or unsure healing tries other settings too
   (``heal_stage``).
 - ``BackgroundHealer`` (the OpenCV app): heals each solve handed to it from its live trace.
 
@@ -184,7 +184,8 @@ def outcome(
 ) -> dict:
     """What a healing changes in a record: ``healed``, ``healing`` (its dict with ``status``,
     ``models`` and ``source``: "video", "live" or "moves") and ``hold``. A hold that healing
-    found is kept when the record had none."""
+    found becomes the record's when it had none; when it differs from the record's, the healed
+    moves are replayed from it (``SolveRecord.hold_for``)."""
     if healing is None:
         info: dict = {"note": "nothing to heal from", "solves": False}
         healed, hold = None, record.hold
@@ -357,8 +358,10 @@ def heal_stage(path: str, models: Models, note: str | None = None, retry: bool =
 
     ``retry`` (asked for after a failed healing): when that does not reach solved either, each
     of ``RETRIES`` is tried the same way (video, then live) until one does. The same healing of
-    the same trace gives the same answer; these change what it assumes. Each attempt reports
-    its progress afresh (``Progress``: a new one restarts the bar)."""
+    the same trace gives the same answer; these change what it assumes. A retry of an ``unsure``
+    solve looks for a surer healing: every attempt is made until one is verified, else the most
+    confident is kept (the usual one when none beats it). Each attempt reports its progress
+    afresh (``Progress``: a new one restarts the bar)."""
     from mlcube.moves.heal import Settings, heal, learned_algorithms
 
     path = Path(path)
@@ -375,8 +378,9 @@ def heal_stage(path: str, models: Models, note: str | None = None, retry: bool =
             attempts.append((chosen, " · ".join(x for x in (name, "from the live reading") if x),
                              None, "live"))  # fmt: skip
     usual = 2 if live else 1  # attempts of the usual healing: no "try k of n" for them alone
+    surer = retry and (record.healing or {}).get("status") == "unsure"
 
-    healing, healed_from = None, source
+    healing, healed_from, setting = None, source, None
     for k, (chosen, name, attempt_trace, attempt_source) in enumerate(attempts):
         if attempt_trace is None:
             attempt_trace = _live(path, record, models)
@@ -384,13 +388,14 @@ def heal_stage(path: str, models: Models, note: str | None = None, retry: bool =
         told = {} if progress is None else {"progress": _attempt(progress, k, len(attempts),
                                                                  name, retry)}  # fmt: skip
         result = heal(record, attempt_trace, chosen, **told)
-        if k == 0 or _solves(result):
+        if k == 0 or _sureness(result) > _sureness(healing):
             healing, healed_from = result, attempt_source
-        if _solves(result):
-            if k >= usual:
-                retried = f"healed on retry: {name}"
-                note = f"{note}; {retried}" if note else retried
+            setting = name if k >= usual else None
+        if _solves(result) and (result.verified or not surer):
             break
+    if setting:
+        retried = f"healed on retry: {setting}"
+        note = f"{note}; {retried}" if note else retried
     out = outcome(record, healing, models, healed_from, note)
     out["healing"]["seconds"] = round(time.perf_counter() - t0, 1)
     if retry:
@@ -414,6 +419,11 @@ def _attempt(progress: Progress, k: int, n: int, name: str, retry: bool) -> Call
 
 def _solves(healing) -> bool:
     return healing is not None and bool(healing.solves)
+
+
+def _sureness(healing) -> tuple[bool, float]:
+    """Orders healings: verified ones first, then by confidence; below all, unsolved ones."""
+    return (healing.verified, healing.confidence) if _solves(healing) else (False, -1.0)
 
 
 # ---- progress from the worker ----------------------------------------------------------------
@@ -669,7 +679,8 @@ class HealQueue:
     # ---- what the app tells --------------------------------------------------------------------
     def add(self, sid: str, priority: int = NEW, retry: bool = False) -> None:
         """Put a solve in the queue (or move it up); a solve being worked on goes once more.
-        ``retry``: healed again after a failure, trying other settings too (``heal_stage``)."""
+        ``retry``: healed again after a failed or unsure healing, trying other settings too
+        (``heal_stage``)."""
         with self._lock:
             if self._job is not None and self._job[0] == sid:
                 self._again.add(sid)

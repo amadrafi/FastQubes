@@ -734,6 +734,38 @@ def test_a_retry_tries_other_settings_until_one_reaches_solved(tmp_path, monkeyp
     assert seen == [("live", True), ("live", False)]
 
 
+def test_a_retry_of_an_unsure_solve_keeps_a_verified_healing_else_the_surest(tmp_path, monkeypatch):
+    record = SolveRecord(MOVES, start_state=SOLVED, healing={"status": "unsure"})
+    path = SolveHistory(tmp_path).add(record, _trace())
+    _trace(models="turn_v6 + seq_v4 tta").save(video_trace_path(path))
+    seen, results = [], {}
+
+    def fake_heal(record, trace, settings=None, **kw):
+        key = ("video" if "tta" in trace.models else "live", settings.chain)
+        seen.append(key)
+        confidence, solves, verified = results[key]
+        return Healing(record.moves, confidence, solves, "note", verified=verified)
+
+    monkeypatch.setattr(heal_module, "heal", fake_heal)
+
+    def retry(*rows):
+        seen.clear()
+        keys = [("video", True), ("live", True), ("video", False), ("live", False)]
+        results.update(zip(keys, rows, strict=True))
+        return healer.heal_stage(str(path), MODELS, retry=True)["healing"]
+
+    # an unsolved one never wins, however confident; a surer one does
+    info = retry((0.4, True, False), (0.9, False, False), (0.6, True, False), (0.5, True, False))
+    assert len(seen) == 4 and info["confidence"] == 0.6 and info["source"] == "video"
+    assert info["note"].endswith("healed on retry: healing 4.0's assumptions") and info["retried"]
+    # none surer: the usual healing stays
+    info = retry((0.5, True, False), (0.5, True, False), (0.5, True, False), (0.2, True, False))
+    assert len(seen) == 4 and info["source"] == "video" and info["note"] == "note"
+    # a verified one wins and ends the search
+    info = retry((0.6, True, False), (0.3, True, True), (0.9, True, False), (0.9, True, False))
+    assert len(seen) == 2 and info["status"] == "verified" and info["source"] == "live"
+
+
 # ------------------------------------------------------------------ pausing a real worker
 def _count(path, models, note=None):
     """A stage in a real process: counts in a file for about two seconds."""

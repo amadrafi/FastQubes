@@ -177,7 +177,7 @@ tilt heard as turns of layers) is now the largest cause; healing cannot always m
 ## Healing on request, retries, stopping (21 December 2026)
 
 The timer app no longer queues solves itself: a heal takes minutes and ~2-3 GB, so it runs when
-asked for on the solve's page (Heal; Retry after `failed`; Heal again when healed with older
+asked for on the solve's page (Heal; Retry after `failed` or `unsure`; Heal again when healed with older
 models; Stop / Cancel). `queue.json` is version 2 (asked-for solves only; a version 1 file is
 dropped). Deleting a solve, marking it DNF or Stop kills its worker process at once (SIGKILL,
 also while stopped for an attempt); the next solve starts in a new worker.
@@ -190,4 +190,6 @@ trace after the patched video failed), 7 in all, every one unsure. The live read
 healed again from the live reading (`heal_stage`; before, only videos with holes were), about 6
 more of the 30 of 19 December, at 1-5 min more for those that fail. The same healing of the same
 trace gives the same answer, so a Retry heals as usual (newer code, models or learned algorithms
-may change it) and then tries `ui.healer.RETRIES`: healing 4.0's assumptions, video then live.
+may change it) and then tries `ui.healer.RETRIES`: healing 4.0's assumptions, video then live. A Retry of an `unsure` solve
+makes every attempt until one is verified, else keeps the most confident (the usual healing when
+none beats it).

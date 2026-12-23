@@ -2774,7 +2774,7 @@ def verify(
     out = {"moves": len(moves), "verified": False}
     if healing is None:
         return out | {"solves": bool(record.solves(moves)), "note": "nothing to heal from"}
-    hold = record.hold or (Hold.parse(healing.hold) if healing.hold else Hold())
+    hold = record.hold_for(moves) or (Hold.parse(healing.hold) if healing.hold else Hold())
     held = hold.orient(record.start_state)
     end = apply_sequence(held, [m.move for m in moves])
     out["solves"] = is_solved(end) if target is None else Hold.of(end).orient(target) == end

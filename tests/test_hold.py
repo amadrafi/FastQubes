@@ -7,6 +7,7 @@ from mlcube.moves.hold import HOLD_INDEX, HOLDS, Hold, Sighting
 from mlcube.moves.notation import Move, invert_sequence, parse_sequence
 from mlcube.moves.turns import TimedMove
 from mlcube.state.cube import SOLVED, apply_sequence, is_solved
+from mlcube.ui.replay import outcome
 
 
 def test_there_are_24_holds_and_each_puts_its_centres_where_it_says():
@@ -50,6 +51,23 @@ def test_record_knows_whether_its_moves_solve_the_cube(tmp_path):
     assert record.solves() and not record.solves(wrong) and record.best_moves == timed
     record.save(tmp_path / "s.json")
     assert SolveRecord.load(tmp_path / "s.json") == record
+
+
+def test_healed_moves_are_replayed_from_the_hold_healing_found():
+    """The colours suggested one hold, healing found another: its moves solve from its own."""
+    moves = parse_sequence("R U F' L2 D")
+    held = apply_sequence(Hold("D", "L").orient(SOLVED), invert_sequence(moves))
+    start = apply_sequence(held, invert_sequence(parse_sequence(Hold.of(held).rotations)))
+    timed = [TimedMove(m, i * 0.2, i * 0.2 + 0.1) for i, m in enumerate(moves)]
+    record = SolveRecord(
+        moves=timed[1:], start_state=start, hold=Hold("D", "F"), healed=timed,
+        healing={"solves": True, "hold": "DL"},
+    )  # fmt: skip
+    assert record.hold_for(record.healed) == Hold("D", "L") and record.held_state == held
+    assert record.hold_for(record.moves) == record.hold == Hold("D", "F")
+    assert record.solves() and not record.solves(record.moves)
+    result = outcome(record, record.healed)
+    assert result.solved and result.start == held and not result.found
 
 
 def test_old_records_still_load():
