@@ -24,6 +24,7 @@ import json
 import logging
 import mimetypes
 import re
+import sys
 import threading
 import time
 from http import HTTPStatus
@@ -398,14 +399,22 @@ def _plain(value):
     raise TypeError(f"{type(value).__name__} is not JSON")
 
 
+class _Http(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:
+        """A page that closed its connection is nothing to report."""
+        if not isinstance(sys.exception(), ConnectionError):
+            log.exception("a request from %s", client_address)
+
+
 class TimerServer:
     """``app`` (a ``TimerApp``) served from 127.0.0.1:``port``, the page from ``web``, the
     spoken alerts from ``voice`` (``mlcube.web.voice.Voice``; ``None``: the page speaks them
     itself). A thread calls ``app.poll()`` a few times a second."""
 
     def __init__(self, app, web: str | Path, port: int = 8765, host: str = "127.0.0.1", voice=None):
-        self.httpd = ThreadingHTTPServer((host, port), Handler)
-        self.httpd.daemon_threads = True
+        self.httpd = _Http((host, port), Handler)
         self.httpd.app, self.httpd.web = app, Path(web)
         self.httpd.stopping = threading.Event()
         self.httpd.cube = cube_model()

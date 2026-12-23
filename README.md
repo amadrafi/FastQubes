@@ -11,8 +11,10 @@ brew install amadrafi/tap/fastqubes
 fastqubes
 ```
 
-It needs a Mac with Apple silicon, macOS 15 or newer, a webcam and about 1.3 GB of space. The timer
-opens in your browser and runs on your Mac: no account, nothing is uploaded.
+It needs a Mac with Apple silicon, macOS 15 or newer, a webcam and about 1.3 GB of space. The first
+`fastqubes` puts the app into `~/Applications` and opens it; from then on it is in Spotlight and the
+Dock. After a `brew upgrade`, run it once more. Everything stays on your Mac: no account, nothing is
+uploaded.
 
 Put the webcam above the desk, tilted down at your hands; 60 frames a second is best. The camera, its
 position and how many videos to keep are in Settings.
@@ -23,7 +25,7 @@ A csTimer-style timer: WCA random-state scrambles, hold space to start, any key 
 15 s inspection with WCA penalties, sessions, +2 / DNF, best and ao5 / ao12 / ao50 / ao100. The
 camera checks the scramble and records every solve. Click a solve to see its video next to a 3D cube,
 the moves, and the time of each CFOP stage. Heal corrects the moves with the colours the camera saw
-(a few minutes; Retry after a failed or unsure one, Stop to end it). Keys: `?`.
+(under a minute for most; Retry after a failed or unsure one, Stop to end it). Keys: `?`.
 
 **It still gets moves wrong.** On fast practice drills it reads 79% of moves right, and 91% after
 healing. Those tests used one desk and one cube, so yours may differ. Solves it is not sure of say so.
@@ -44,6 +46,8 @@ Requirements: macOS on Apple silicon, [uv](https://docs.astral.sh/uv/), a webcam
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev,solver,ml]"
 source .venv/bin/activate
+(cd web && npm ci && npm run build)                # the page (Node 22 or newer)
+native/heal/build.sh                               # healing in Rust, 7 times faster (optional)
 
 # the trained models are not in git: they come with each release
 gh release download -R amadrafi/FastQubes -p "fastqubes-models-*.zip"
@@ -52,9 +56,11 @@ unzip fastqubes-models-*.zip -d models
 pytest                                             # needs no camera and no models
 python scripts/camera_probe.py                     # cameras, and the frame rate each delivers
 python scripts/cube_timer.py --camera "Link 2C"    # the timer, http://127.0.0.1:8765/
+packaging/macos/build_app.sh                       # the Mac app, in dist/
 ```
 
-`web/` is the timer's page, `src/mlcube/web/` its server, [`site/`](site/) the landing page and
+The Mac app is a window ([`native/app/`](native/app/), Tauri) around the timer's page (`web/`, React)
+and its engine (`src/mlcube/web/`, Python); [`site/`](site/) is the landing page and
 [`packaging/homebrew/`](packaging/homebrew/) the release. How the timer works is in
 [`docs/design/timer-app.md`](docs/design/timer-app.md).
 
@@ -69,9 +75,10 @@ src/mlcube/
   analytics/    solves, sessions, averages, CFOP stages
   web/          the timer: server, rules, recorder, settings
   ui/           the older OpenCV app and the replay
-web/            the timer's page
+web/            the timer's page (React)
+native/         the Mac app's window and healing's inner loops (Rust)
 site/           the landing page
-packaging/      the Homebrew release
+packaging/      building the Mac app, the Homebrew release
 scripts/        command line tools: apps, recording, training, evaluation
 tools/synth/    Blender renders to train on
 tests/          pytest suite
@@ -87,9 +94,9 @@ data/ models/   not in git
 | 1. Learned detection + pose | Find the cube at any size and angle; Core ML models trained on synthetic data | Box detector done; pose net next |
 | 2. Face reconstruction | Free-form scan to a full legal state | Live app working on recorded clips |
 | 3. Turn tracking | Timestamped moves in standard notation, solved detection | 79% of moves right on fast drills as read, 91% after healing with the colours seen; whole solves next |
-| 4. CFOP analytics | Cross / F2L / OLL / PLL split with times, TPS and pauses | TPS, move counts, pauses, CFOP stages done; browser timer with scrambles, inspection, sessions, averages |
-| 5. Replay viewer | Rewatch a solve on a digital cube with a stage timeline | In the browser timer: video, animated cube, moves as read vs healed, CFOP stages |
-| 6. Native app | SwiftUI + Core ML macOS app | Planned |
+| 4. CFOP analytics | Cross / F2L / OLL / PLL split with times, TPS and pauses | TPS, move counts, pauses, CFOP stages done; timer with scrambles, inspection, sessions, averages |
+| 5. Replay viewer | Rewatch a solve on a digital cube with a stage timeline | In the timer: video, animated cube, moves as read vs healed, CFOP stages |
+| 6. Native app | A Mac app of its own, models on the Neural Engine | Window, engine and installer done |
 
 A classical (no-ML) detector and guided scan exist as the baseline ([`docs/CLASSICAL.md`](docs/CLASSICAL.md)).
 

@@ -42,6 +42,7 @@ html, body {
 
 ::selection { background: rgba(111, 205, 179, 0.3); }
 button { font: inherit; color: inherit; cursor: pointer; }
+a.btn { text-decoration: none; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }

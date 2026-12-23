@@ -4,12 +4,12 @@ once with the best voice installed on the Mac.
 The page used to speak them with the browser's speech synthesis. On macOS that offers only the
 older voices, and Firefox-based browsers pick the super-compact Samantha: 22 kHz and coded so
 coarsely that it crackles (jumps between neighbouring samples of 0.7 of full scale, against 0.2
-for an enhanced Siri voice). Here ``say.swift`` (AVSpeechSynthesizer, run with Xcode's command
-line tools' ``swift``) speaks each alert with the best English voice installed (``pick``); the
-clip is trimmed, faded in and out and levelled (``finish``) and kept as 16-bit WAV in a cache,
-with a manifest of the text, voice and ``VERSION`` it was made from. The page fetches them
-(``GET /api/voice``) and plays them with Web Audio; without them (not a Mac, no ``swift``, still
-being made) it falls back to the browser's speech.
+for an enhanced Siri voice). Here ``say.swift`` (AVSpeechSynthesizer; the Mac app has it compiled,
+a checkout runs it with the ``swift`` of Xcode's command line tools) speaks each alert with the
+best English voice installed (``pick``); the clip is trimmed, faded in and out and levelled
+(``finish``) and kept as 16-bit WAV in a cache, with a manifest of the text, voice and ``VERSION``
+it was made from. The page fetches them (``GET /api/voice``) and plays them with Web Audio; without
+them (not a Mac, no ``swift``, still being made) it falls back to the browser's speech.
 
     voice = Voice().start()     # makes the clips in a thread if the cache lacks them
     voice.info()                # {"ready": True, "voice": "Voice 4", "clips": {"8": url, ...}}
@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 ALERTS = {"8": "Eight seconds", "12": "Twelve seconds"}
 VERSION = 1  # of the clips: raise it when ``finish`` or ``say.swift`` changes what they sound like
 SCRIPT = Path(__file__).with_name("say.swift")
+BUILT = Path(__file__).with_name("say")  # compiled (packaging/macos/build_app.sh)
 CACHE = Path.home() / "Library" / "Caches" / "mlcube" / "voice"
 LEVEL = 0.7  # the clips' peak, of full scale (-3 dB)
 QUIET = 0.01  # sound below this share of the peak is trimmed from both ends (-40 dB)
@@ -99,13 +100,22 @@ def write_wav(path: Path, clip: np.ndarray, rate: float) -> None:
 
 
 class Swift:
-    """``say.swift`` run with ``swift``: the installed voices, and alerts spoken to samples."""
+    """``say.swift``, compiled or run with ``swift``: the installed voices, and alerts spoken to
+    samples."""
 
-    def __init__(self, swift: str | None = None, script: Path = SCRIPT, timeout: float = 180.0):
+    def __init__(
+        self,
+        swift: str | None = None,
+        script: Path = SCRIPT,
+        timeout: float = 180.0,
+        built: Path = BUILT,
+    ):
         self.swift = swift or shutil.which("swift")
-        self.script, self.timeout = script, timeout
+        self.script, self.timeout, self.built = script, timeout, built
 
     def available(self) -> bool:
+        if self.built.is_file():
+            return True
         if sys.platform != "darwin" or not self.swift or not self.script.is_file():
             return False
         # Without Xcode's tools /usr/bin/swift is a stub that asks to install them: do not run it.
@@ -113,8 +123,9 @@ class Swift:
         return done.returncode == 0
 
     def _run(self, *args: str) -> dict:
+        program = [self.built] if self.built.is_file() else [self.swift, self.script]
         done = subprocess.run(
-            [self.swift, str(self.script), *args],
+            [*map(str, program), *args],
             capture_output=True,
             text=True,
             timeout=self.timeout,

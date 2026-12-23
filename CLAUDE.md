@@ -11,8 +11,9 @@ Phase 0 is done. Phase 1 has the box detector (no pose net yet). Phase 2's free-
 `scripts/cube_app.py`. Phase 3 reads all moves (wide moves, slices and rotations too): 79% right on fast
 real test drills as read (`turn_v6` + `seq_v4`), 91% after healing with the colours seen
 (`docs/findings/facing-healing-replay.html`); no real solve healed with confidence yet. Phase 4 has TPS, move
-counts and CFOP stages, Phase 5 a replay of past solves. The main app is now a browser cube timer
-(`scripts/cube_timer.py`, contract `docs/design/timer-app.md`); the OpenCV app stays for clip tests. Measured
+counts and CFOP stages, Phase 5 a replay of past solves. The product is FastQubes, a Mac app
+(`native/app`, a Tauri window around the timer's engine `scripts/cube_timer.py`; contract
+`docs/design/timer-app.md`); the OpenCV app stays for clip tests. Measured
 results are written up as
 self-contained HTML in `docs/findings/` (same styles across pages).
 
@@ -29,6 +30,8 @@ Three separate Python environments, because the stacks pin incompatible versions
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev,solver,ml]"
+native/heal/build.sh                          # the Rust part of healing (optional: 7x faster)
+(cd web && npm ci && npm run build)           # the timer's page, served from web/dist
 ```
 
 ## Commands
@@ -37,6 +40,12 @@ uv pip install --python .venv/bin/python -e ".[dev,solver,ml]"
 pytest                                        # all tests (pythonpath=src is set in pyproject)
 pytest tests/test_inference.py::test_noisy_readings   # one test
 ruff check . && ruff format .                 # lint + format, line length 100
+```
+
+```bash
+cd web && npm test && npm run dev             # the page: tests; dev server (?mock: fake data)
+cd native/heal && cargo test --no-default-features && cargo clippy --release
+packaging/macos/build_app.sh                  # the whole Mac app -> dist/FastQubes.app (~10 min)
 ```
 
 Tests need no camera, model or data: they render synthetic faces/frames (`tests/helpers.py`).
@@ -87,8 +96,10 @@ python scripts/replay_solves.py [runs/solves] [--image out.png --at 5]     # pas
 ```
 
 Release for Homebrew (`brew install amadrafi/tap/fastqubes`; steps in `packaging/homebrew/README.md`):
-`scripts/package_models.py` (models zip), `packaging/homebrew/make_formula.py` (formula, versions from the `app` extra),
-`.github/workflows/release.yml` (bottle, built on macOS 15). The landing page is `site/` (static, Cloudflare; `site/README.md`).
+`scripts/package_models.py` (models zip), `packaging/macos/build_app.sh` (the app with a Python of its own; packages
+pinned in `packaging/macos/requirements.txt` from the `app` extra, no PyTorch), `packaging/homebrew/make_formula.py`
+(formula: the app as one closed archive, which the `fastqubes` command unpacks into `~/Applications`),
+`.github/workflows/release.yml` (built on macOS 15). The landing page is `site/` (static, Cloudflare; `site/README.md`).
 
 ## Architecture
 
@@ -119,9 +130,13 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   `analytics/history.py`, and `ui/healer.py` heals it in a spawned process (`moves/heal.py`). One scan is good for
   one solve; n marks the last solve as not solved. REPLAY (h): `ui/replay.py` `HistoryScreen` (Pillow text,
   `ui/cube3d.py` cube), all keys go to it until b/q.
+- **Mac app** (`native/app`, Tauri 2, stable Rust): `src/engine.rs` starts and stops the engine (`web/main.py --app`: any
+  free port, ends when its stdin closes), `src/main.rs` the window, menu and `fastqubes:` links; the page has no access
+  to the app. `FASTQUBES_ENGINE="<shell command>"` runs a checkout's engine in it. Log: `~/Library/Logs/FastQubes/`.
 - **Timer app** (`docs/design/timer-app.md` is the contract: decisions, HTTP API, JSON, timer rules): `web/`
-  (static page, no build step, no libraries: `app.js` rail/timer/settings, `solve.js` solve page, `cube3d.js` canvas
-  cube built from `GET /api/cube`; `?mock` runs it on fake data via `mock.js`) served by `src/mlcube/web/server.py`
+  (React + TypeScript + Vite: `src/store.ts` state outside React, `useStore(pick)` redraws only on a changed value;
+  `actions.ts`, `keys.ts`, `clock.ts`, `solve-model.ts` + `player.ts` the replay, `cube3d.ts` canvas cube built from
+  `GET /api/cube`; what changes every frame is drawn past React; `?mock` runs it on fake data) served by `src/mlcube/web/server.py`
   (standard library `ThreadingHTTPServer`: API, server-sent events, MJPEG, video with Range). `web/controller.py`
   `TimerApp` (one `update` per frame, camera-free for tests) runs the timer (`web/timer.py`, pure rules), the scramble
   (`analytics/scramble.py`, kociemba random-state), the start check (`web/check.py`, top face vs scramble) or scan,
@@ -133,13 +148,14 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   `web/paths.py` says where page, models and solves are in each case. `capture/webcam.py` `CameraSwitch` changes and
   waits for cameras. Python opens the camera, never the page. The server refuses requests other sites make
   (`server.py` `_guard`). `video_gb` (0 in a checkout: keep all) deletes the oldest videos.
+  `analytics/transfer.py` copies solves in from another folder.
   Healing runs only when asked on the solve page (Heal, Retry, Heal again, Stop: `POST /api/solves/<id>/heal`) through
   `ui/healer.py` `HealQueue` (first asked first, one worker process; removing a solve kills its worker). A heal
   that does not solve from the video tries the live reading; a Retry (failed or unsure) also tries
   `healer.RETRIES`; of an unsure solve it keeps a verified result, else the surest.
 - **Turn pipeline** (`moves/reader.py` is what the app calls; `cube_app.py` uses the newest models by default):
   `moves/turn_model.py` (`TurnModel`: 160 px crops of the current frame and 33 / 67 ms earlier, YOLO11n backbone; call it
-  in time order) → inner features → `moves/sequence.py` (small CTC network, 7 frames of context each way; two quick flicks
+  in time order) → inner features → `moves/sequence.py` (small CTC network on numpy, weights from `.pt` or `.npz`; 7 frames of context each way; two quick flicks
   become a double) → `moves/tokens.py` (54 moves: one, two or three layers about an axis) → `moves/view.py` (`SolverView`:
   notation for where the camera is) → `analytics/solve.py` (`SolveRecord`, HTM/QTM/STM/ETM, TPS, pauses, `LiveTPS`).
   `AngleReader` is the older path (`moves/decoder.py`: HMM + fitted angles), faces and slices only, fails at speed: a
@@ -159,7 +175,9 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   y missed far more often than other turns (the camera hardly sees them), and long silent gaps may hold whole stages
   (`docs/design/healing-v2.md`, "v4", "v4.1"). Simulated solves miss like real ones with `fake_trace(hidden=HIDDEN)`.
   A video with a short hole is filled from the live trace (`healer.patched`). A heal is
-  ~1-4 min and ~2 GB. `ui/healer.py` `better` decides when healed moves are kept (`record.healed`; `best_moves`).
+  ~10-40 s and ~2 GB. Its inner loops are in Rust (`native/heal`, reached through `mlcube/fast.py`): same sums, same
+  order, so the same bits as the numpy code beside them, which is the reference (`MLCUBE_HEAL=python`,
+  `fast.python_only()`, `tests/test_fast.py`): change both together. `ui/healer.py` `better` decides when healed moves are kept (`record.healed`; `best_moves`).
   `moves/orientation.py` (pose maths) is tested but not used.
 
 Planned (ROADMAP): `CubeObservation` per frame (everything before is perception). `SolveRecord` exists; analytics
@@ -213,7 +231,7 @@ and replay depend only on it, so they are testable without vision.
 
 ### Inference
 
-`LearnedCubeDetector` loads the package with Core ML's default compute units; Core ML's compute plan puts
+`LearnedCubeDetector` and `TurnModel` ask for the CPU and Neural Engine; Core ML's compute plan puts
 248/250 detector ops on the Neural Engine (FP16), not the Metal GPU. Measured 4.1 ms per 1080p frame.
 
 ## Hardware notes

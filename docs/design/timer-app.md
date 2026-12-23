@@ -8,7 +8,7 @@ This file is the contract between the parts; change it first when an interface c
 
 | Question | Decision |
 |---|---|
-| App type | Browser app: Python runs camera, models, healing and a local web server; a page shows everything. The old OpenCV app (`scripts/cube_app.py`) stays for clip tests. |
+| App type | A Mac app (since 0.2.0; a browser page before): `native/app` (Tauri) shows the page in a window and runs the engine, Python with camera, models, healing and a local web server. The old OpenCV app (`scripts/cube_app.py`) stays for clip tests. |
 | Start state | A setting: `scramble` (default): taken from the generated scramble, checked against the top face the camera reads; a scan is asked for only when it does not match. `scan`: scan all six faces every solve, warn if the scan differs from the scramble. |
 | Video | Every solve saved at full 1080p, H.264, kept until the solve is deleted. |
 | Stopping | Space bar (any key), as csTimer. |
@@ -22,8 +22,14 @@ This file is the contract between the parts; change it first when an interface c
 
 ## Processes and threads
 
-One Python process (`scripts/cube_timer.py --camera "Link 2C"`), opening the browser at
-`http://127.0.0.1:8765/`:
+The engine is one Python process. In a checkout `scripts/cube_timer.py --camera "Link 2C"` runs it
+and opens the browser at `http://127.0.0.1:8765/`. The Mac app runs it with `--app`: on any free
+port, told on a line `page <address>`; the app's window then opens that address. The engine ends
+when its standard input is closed, so it never outlives the app. The page has no access to the app:
+it asks by opening `fastqubes:import`, `fastqubes:restart` or `fastqubes:log`, and hears from the
+menu as page events (`fastqubes:settings`, `fastqubes:shortcuts`, `fastqubes:import` with a folder).
+
+Threads and processes of the engine:
 
 - capture thread: every camera frame (1080p60) into a queue (as `ui/live.py`);
 - analysis thread: `TimerApp.update(frame, t)` for every frame, in order;
@@ -119,7 +125,7 @@ All JSON. Solve ids are the record file's stem (`solve_20261219_160501`).
 
 | Method, path | Body / answer |
 |---|---|
-| `GET /` and `/static/...` | the page (`web/`) |
+| `GET /` and `/static/...` | the page (`web/dist`, built from `web/`) |
 | `GET /api/state` | the state snapshot (below) |
 | `GET /api/events` | Server-sent events: `state` (snapshot, on change, at most 30 a second; at least every 2 s), `solves` (`{"session": id}` when the list or a solve changed: refetch) |
 | `GET /camera.mjpg` | MJPEG stream of the camera, 960 px wide, ~30 fps, cube box drawn |
@@ -129,6 +135,7 @@ All JSON. Solve ids are the record file's stem (`solve_20261219_160501`).
 | `GET /api/sessions` | `{"current": id, "sessions": [{"id", "name", "count"}]}` |
 | `POST /api/sessions` | `{"name"}` -> new session, made current |
 | `POST /api/sessions/<id>` | `{"name"}` rename, or `{"current": true}` |
+| `POST /api/import` | `{"folder": path}` -> `{"added", "already", "unreadable", "videos", "kept_all"}`: copies in the solves of another folder (`analytics/transfer.py`): nothing here is overwritten, the folder is not changed, sessions go by name; `kept_all`: `video_gb` was set to 0, as the videos would not have fitted |
 | `DELETE /api/sessions/<id>` | delete a session and its solves (the page confirms first) |
 | `GET /api/solves?session=<id>` | `{"solves": [summary, ...] newest first, "stats": stats}` |
 | `GET /api/solves/<id>` | detail (below) |
@@ -261,7 +268,8 @@ z front, piece units). A clockwise quarter turn is -90 degrees about `axis`.
 
 | Part | Files |
 |---|---|
-| Web page | `web/` (`index.html`, `app.css`, `app.js`, `cube3d.js`, `mock.js` for `?mock`) |
+| Web page | `web/` (React + TypeScript: `src/store.ts` state, `actions.ts` requests, `keys.ts` input, `clock.ts` the timer's text, `solve-model.ts` and `player.ts` the replay, `components/`; `mock/` for `?mock`) |
+| Mac app | `native/app` (window, menu, engine), `packaging/macos/build_app.sh` |
 | Server and timer | `src/mlcube/web/` (`server.py`, `timer.py`, `controller.py`, `recorder.py`, `settings.py`), `scripts/cube_timer.py` |
 | Scrambles, stats, sessions, CFOP stages | `src/mlcube/analytics/scramble.py`, `stats.py`, `cfop.py`, sessions in `analytics/history.py` |
 | Contract, record format, integration, docs | lead |

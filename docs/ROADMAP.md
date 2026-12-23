@@ -93,8 +93,10 @@ Status: in the app (h) and `scripts/replay_solves.py`: list of solves, 3D cube a
 healed side by side, timeline with pauses, solved or not (`ui/replay.py`). The browser timer's solve page adds the
 video in sync, CFOP stage bands and a stage table.
 
-## Phase 6: Native Core ML app
-SwiftUI macOS app (AVFoundation, Core ML, SceneKit). Models and the `SolveRecord` format carry over.
+## Phase 6: Native Mac app
+Built with Tauri around the Python engine rather than in SwiftUI (`native/app`): the camera, models and
+timer already kept up with 60 fps, and rewriting them would have risked accuracy. Models run on the
+Neural Engine, healing's inner loops in Rust on the performance cores. The `SolveRecord` format carries over.
 
 ## Earlier work
 The classical (no-ML) detector and guided six-face scan are described in [CLASSICAL.md](CLASSICAL.md).

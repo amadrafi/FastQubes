@@ -1,4 +1,0 @@
-# What the formula builds the app and kociemba with, offline (kociemba has no wheel for Apple silicon).
-cffi
-hatchling
-setuptools

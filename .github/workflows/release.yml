@@ -1,5 +1,5 @@
-# Builds the Homebrew bottle of a release on a clean Mac and attaches it, with the finished
-# formula, to the release. Steps before and after: packaging/homebrew/README.md.
+# Builds the Mac app of a release on a clean Mac, tries the Homebrew formula with it, and attaches
+# the app, the bottle and the formula to the release. Before and after: packaging/homebrew/README.md.
 name: Release
 
 on:
@@ -11,15 +11,15 @@ on:
       models:
         description: Version of the models zip attached to the release
         required: true
-        default: "1"
+        default: "2"
 
 permissions:
   contents: write # attaches files to the release
 
 jobs:
-  bottle:
-    runs-on: macos-15 # the oldest macOS the app runs on: its bottle works on newer ones
-    timeout-minutes: 45
+  app:
+    runs-on: macos-15 # the oldest macOS the app runs on: what is built here works on newer ones
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
@@ -35,19 +35,21 @@ jobs:
         with:
           ref: v${{ inputs.version }}
           persist-credentials: false
-      - name: Write the formula
+      - name: Build the app
         run: |
+          grep -q "^version = \"$VERSION\"$" pyproject.toml
           brew install uv
-          curl -fsSL -o source.tar.gz "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/v$VERSION.tar.gz"
-          gh release download "v$VERSION" -p "fastqubes-models-$MODELS.zip"
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "fastqubes-models-$MODELS.zip"
+          packaging/macos/build_app.sh "$PWD/fastqubes-models-$MODELS.zip"
+      - name: Attach the app, which the formula fetches
+        run: gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" "dist/FastQubes-$VERSION.tar.xz" --clobber
+      - name: Make the formula and its bottle
+        run: |
           brew tap-new amadrafi/tap --no-git
           uv run --no-project --python 3.12 packaging/homebrew/make_formula.py --version "$VERSION" \
-            --source source.tar.gz --models "fastqubes-models-$MODELS.zip" --models-version "$MODELS" \
+            --app "dist/FastQubes-$VERSION.tar.xz" \
             --out "$(brew --repository amadrafi/tap)/Formula/fastqubes.rb"
-      - name: Build
-        run: brew install --build-bottle amadrafi/tap/fastqubes
-      - name: Make the bottle
-        run: |
+          brew install --build-bottle amadrafi/tap/fastqubes
           brew bottle --json --no-rebuild \
             --root-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" \
             amadrafi/tap/fastqubes
@@ -62,5 +64,6 @@ jobs:
           brew install ./fastqubes-*.bottle.tar.gz
           brew test amadrafi/tap/fastqubes
           fastqubes --help > /dev/null
-      - name: Attach to the release
-        run: gh release upload "v$VERSION" fastqubes-*.bottle.tar.gz fastqubes.rb --clobber
+          codesign --verify --strict ~/Applications/FastQubes.app
+      - name: Attach the bottle and the formula
+        run: gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" fastqubes-*.bottle.tar.gz fastqubes.rb --clobber

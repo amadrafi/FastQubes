@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mlcube"
-version = "0.1.0"
+version = "0.2.0"
 description = "Real-time Rubik's cube detection, state reconstruction and turn recognition for speedcubing analytics."
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -24,7 +24,8 @@ Source = "https://github.com/amadrafi/FastQubes"
 fastqubes = "mlcube.web.main:main"
 
 [project.optional-dependencies]
-# What an installed timer runs with (site/install.sh): the exact versions it was tested with.
+# What the Mac app runs with: the exact versions it was tested with. Everything they need in turn,
+# with checksums, is in packaging/macos/requirements.txt (packaging/macos/build_app.sh says how).
 app = [
     "coremltools==9.0",
     "kociemba==1.2.1",
@@ -32,7 +33,6 @@ app = [
     "opencv-python==5.1.0.95",
     "pillow==13.0.0",
     "scipy==1.18.1",
-    "torch==2.15.0",
 ]
 ml = [
     "coremltools>=8.0",
