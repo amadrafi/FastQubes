@@ -5,6 +5,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # by hand: also the macOS job, on any branch
 
 permissions:
   contents: read
@@ -66,9 +67,11 @@ jobs:
           OPENBLAS_NUM_THREADS: "1"
 
   # What needs a Mac: healing in Rust as the app has it (built for Apple silicon), the voice and the
-  # video encoder. Small, because macOS runners can be scarce.
+  # video encoder. Not on pull requests: macOS runners can be so scarce that it fails without
+  # starting.
   mac:
     name: pytest (macOS only)
+    if: github.event_name != 'pull_request'
     runs-on: macos-15 # the oldest macOS the app runs on
     timeout-minutes: 20
     env:
