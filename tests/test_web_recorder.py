@@ -1,9 +1,11 @@
 """An attempt's video: written on its own thread, H.264, given up without a trace."""
 
+import sys
 import threading
 
 import cv2
 import numpy as np
+import pytest
 
 from mlcube.web.recorder import Recorder, frame_times_path, load_times, prune_videos
 
@@ -14,6 +16,7 @@ def _frame(i: int) -> np.ndarray:
     return img
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs the Mac's H.264 encoder")
 def test_writes_a_playable_h264_file(tmp_path):
     rec = Recorder(tmp_path / "a.mp4", fps=30)
     for i in range(20):

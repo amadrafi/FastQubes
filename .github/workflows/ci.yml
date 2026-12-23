@@ -1,0 +1,95 @@
+# Lint and tests for pull requests and main. Needs no camera, models or secrets.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # by hand: also the macOS job, on any branch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: ruff
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RUFF: ruff@0.17.8 # pinned: a new ruff may format differently
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: uvx "$RUFF" check .
+      - run: uvx "$RUFF" format --check .
+
+  test:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the page # before the install, which includes web/dist
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Install # PyTorch without CUDA, which is gigabytes
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --torch-backend cpu -e ".[dev,solver,ml]" pytest-xdist
+      - name: Build the Rust part of healing # without it the healing tests take minutes
+        env:
+          RUSTUP_TOOLCHAIN: "1.93.0" # as in release.yml
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          export PYO3_PYTHON="$PWD/.venv/bin/python"
+          cargo build --release --locked --manifest-path native/heal/Cargo.toml
+          cp native/heal/target/release/lib_heal.so src/mlcube/_heal.abi3.so
+      - run: .venv/bin/pytest -n auto -rs --durations=10
+        env:
+          OMP_NUM_THREADS: "1" # one test process per core
+          OPENBLAS_NUM_THREADS: "1"
+
+  # What needs a Mac: healing in Rust as the app has it (built for Apple silicon), the voice and the
+  # video encoder. Not on pull requests: macOS runners can be so scarce that it fails without
+  # starting.
+  mac:
+    name: pytest (macOS only)
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15 # the oldest macOS the app runs on
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: "1.93.0" # as in release.yml
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - name: Install
+        run: |
+          mkdir -p web/dist # the install includes the page; these tests do not need it
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[dev,solver]"
+      - name: Build the Rust part of healing # its tests compare it with the numpy code
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          native/heal/build.sh
+      - run: >-
+          .venv/bin/pytest -rs --durations=10
+          tests/test_fast.py tests/test_heal.py tests/test_voice.py tests/test_web_recorder.py
