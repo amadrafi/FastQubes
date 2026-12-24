@@ -600,6 +600,44 @@ def test_nothing_is_healed_unless_asked_and_what_was_asked_survives_a_restart(ma
     assert make(queue=True).snapshot()["healing"] == []
 
 
+def test_automatic_healing_queues_every_new_solve_but_not_the_old_ones(make):
+    app = make(script=_moves("R U F", 1.2), queue=True)
+    app.cube.state = _state(SCRAMBLES[0])
+    old = _solve(app, 0.5)  # not asked yet: as manual
+    assert app.snapshot()["settings"]["heal_mode"] is None and app.snapshot()["healing"] == []
+    app.set_settings({"heal_mode": "auto"})
+    assert app.snapshot()["healing"] == []
+    new = _solve(app, app.clock_.t + 1.0)
+    assert new != old and app.snapshot()["healing"] == [new]
+    _healed(app)
+    assert SolveRecord.load(app.solve_path(new)).healing["status"] == "verified"
+    assert SolveRecord.load(app.solve_path(old)).healing is None
+    app.set_settings({"heal_mode": "manual"})
+    _solve(app, app.clock_.t + 1.0)
+    assert app.snapshot()["healing"] == []
+
+
+def test_automatic_healing_leaves_out_a_dnf_and_works_without_a_queue(make):
+    app = make(queue=True)
+    app.set_settings({"inspection": True, "heal_mode": "auto"})
+    app.cube.state = _state(SCRAMBLES[0])
+    _at(app, 1.0, "press")
+    _at(app, 1.1, "release")  # inspection starts
+    _at(app, 18.6, "press")
+    _at(app, 19.0, "release")  # after 17 s: a DNF
+    _at(app, 21.0, "press")
+    _run(app, 21.2)
+    app.settle()
+    sid = app.snapshot()["last_solve"]
+    assert SolveRecord.load(app.solve_path(sid)).penalty == "DNF"
+    assert app.snapshot()["healing"] == []
+    off = make()  # healing is off
+    assert off.get_settings()["heal_mode"] == "auto"
+    off.set_settings({"inspection": False})
+    off.cube.state = _state(SCRAMBLES[0])
+    assert _solve(off, 0.5) and off.errors == []
+
+
 def test_a_failed_healing_can_be_retried_and_healing_stopped(make):
     app = make(script=_moves("R U F", 1.2), queue=True)
     app.cube.state = _state(SCRAMBLES[0])

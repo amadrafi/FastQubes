@@ -71,6 +71,21 @@ test('typing in a field and an open menu keep their keys', () => {
   expect(get().menu).toBe(false);
 });
 
+test('the timer takes no keys while the welcome screen asks', () => {
+  at('idle');
+  const queue = { length: 0, current: null, stage: null, paused: false };
+  set({ snap: { ...get().snap!, queue, settings: { heal_mode: null } } });
+  expect(key('keydown', ' ')).toBe(true); // left to the button in focus
+  expect(key('keyup', ' ')).toBe(true);
+  key('keydown', 'ArrowRight');
+  key('keydown', '?');
+  expect(did).toEqual([]);
+  expect(get().dialogs).toEqual([]);
+  set({ snap: { ...get().snap!, settings: { heal_mode: 'manual' } } });
+  key('keydown', ' ');
+  expect(did).toEqual(['input press']);
+});
+
 test('a hold is cancelled when the window loses focus', () => {
   at('idle');
   key('keydown', ' ');

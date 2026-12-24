@@ -23,9 +23,11 @@ DEFAULTS = {
     "camera": None,  # its name; None: the first one
     "view": "overhead",  # where the camera is (``mlcube.moves.view.PRESETS``)
     "video_gb": 0,  # the solves' videos kept, oldest deleted first; 0: all of them
+    "heal_mode": None,  # "auto": every new solve is healed; None: not asked yet, as "manual"
 }
 START_MODES = ("scramble", "scan")
 SOLVE_DISPLAYS = ("camera", "timer", "small_camera")
+HEAL_MODES = (None, "manual", "auto")
 MAX_HOLD = 3.0  # seconds
 MAX_VIDEO_GB = 1000
 
@@ -58,6 +60,8 @@ def check(changes: dict) -> dict:
             number = isinstance(value, int | float) and not isinstance(value, bool)
             if not number or not 0 <= value <= MAX_VIDEO_GB:
                 raise ValueError(f"video_gb must be a number from 0 to {MAX_VIDEO_GB}")
+        elif key == "heal_mode" and value not in HEAL_MODES:
+            raise ValueError("heal_mode must be manual or auto, or null to be asked")
         out[key] = value
     return out
 

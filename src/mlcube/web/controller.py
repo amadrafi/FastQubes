@@ -13,10 +13,11 @@ threads. One attempt, as ``docs/design/timer-app.md`` has it:
    resets the facing tracker, so that the hold at the first move comes from the start state.
 3. The timer runs: ``TurnTracking`` reads the moves (the turn model runs only now).
 4. The stop: the record (format 3) and its trace are saved, the moves read again from the trace,
-   and the next scramble comes up. Healing is asked for on the solve's page (``heal``): the solve
-   joins the healing queue (``ui.healer.HealQueue``), is read again from its video and healed,
-   ``verified`` / ``unsure`` / ``failed``, in a process that is stopped while an attempt is
-   under way and ended when the solve is deleted, marked DNF or its healing stopped.
+   and the next scramble comes up. Healing is asked for on the solve's page (``heal``), or for
+   every new solve by the ``heal_mode`` setting: the solve joins the healing queue
+   (``ui.healer.HealQueue``), is read again from its video and healed, ``verified`` / ``unsure`` /
+   ``failed``, in a process that is stopped while an attempt is under way and ended when the
+   solve is deleted, marked DNF or its healing stopped.
 
 The timer itself (``web.timer``) runs on ``time.monotonic()`` when the page's event arrives; its
 events are applied to the frames by capture time, so the frames before the start never reach
@@ -544,6 +545,7 @@ class TimerApp:
                         recorder.save_times(final)
                     record.video = final.name
                     self.history.update(path, record)
+            self._heal_new(path.stem, record)  # before the pruning: it spares what waits
             self._prune()
             with self._lock:
                 self.last_solve = path.stem
@@ -551,6 +553,14 @@ class TimerApp:
         except Exception as err:  # noqa: BLE001
             log.exception("saving the solve failed")
             self._error(f"saving the solve failed: {type(err).__name__}: {err}")
+
+    def _heal_new(self, sid: str, record: SolveRecord) -> None:
+        """Queue a solve just saved when the ``heal_mode`` setting says so; a DNF is not."""
+        if self.queue is None or self.get_settings()["heal_mode"] != "auto":
+            return
+        if record.penalty != "DNF" and healable(record):
+            with self._heal_lock:
+                self.queue.add(sid, NEW)
 
     def _prune(self) -> None:
         """Keep the videos within the ``video_gb`` setting (0: all are kept)."""

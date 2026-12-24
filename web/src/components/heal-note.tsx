@@ -1,6 +1,6 @@
 // What healing says of a solve: how far it has got or its place in the queue (from the snapshot),
 // else verified, unsure or failed, and on what it rests; with the button that starts, retries or
-// stops it (healing runs only when asked for).
+// stops it (healing runs when asked for, or for every new solve: Settings, Healing).
 
 import { type ReactNode, useState } from 'react';
 import { healSolve } from '../actions';

@@ -18,6 +18,7 @@ def test_defaults_without_a_file(tmp_path):
         "camera": None,
         "view": "overhead",
         "video_gb": 0,  # nothing is deleted unless asked for
+        "heal_mode": None,  # the page asks
     }
 
 
@@ -49,6 +50,9 @@ def test_update_saves_and_loads(tmp_path):
         {"video_gb": -1},
         {"video_gb": True},
         {"video_gb": "5"},
+        {"heal_mode": "always"},
+        {"heal_mode": True},
+        {"heal_mode": ["auto"]},
     ],
 )
 def test_bad_values_change_nothing(tmp_path, bad):
@@ -56,6 +60,15 @@ def test_bad_values_change_nothing(tmp_path, bad):
     with pytest.raises(ValueError):
         store.update({"inspection": True, **bad})
     assert store.values == DEFAULTS
+
+
+def test_a_file_from_before_healing_was_a_choice_is_asked(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"inspection": True, "video_gb": 5}))  # as 0.2.1 wrote it
+    store = SettingsStore(path)
+    assert store.values["heal_mode"] is None and store.values["inspection"] is True
+    store.update({"heal_mode": "manual"})
+    assert SettingsStore(path).values["heal_mode"] == "manual"
 
 
 def test_int_hold_time_becomes_float():

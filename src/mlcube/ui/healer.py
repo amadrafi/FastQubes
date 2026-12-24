@@ -1,7 +1,8 @@
 """Heals finished solves in the background, so that the app keeps running meanwhile.
 
-- ``HealQueue`` (the timer app): a solve is healed when the person asks for it (a heal takes
-  minutes and gigabytes): read again from its video (``moves.offline.reread``, kept as
+- ``HealQueue`` (the timer app): a solve is healed when the person asks for it, or every new one
+  when they chose that (the timer's ``heal_mode`` setting); a heal takes minutes and gigabytes.
+  It is read again from its video (``moves.offline.reread``, kept as
   ``<stem>.video.npz``), then healed (``moves.heal``) from that trace, else from the live one,
   else from the moves alone. One solve at a time, in a process of its own, first asked first;
   the queue is kept in ``queue.json`` beside the solves, so that it survives a restart. A solve
@@ -754,8 +755,8 @@ class HealQueue:
     def scan(self, queue: bool = False) -> int:
         """Tidy the folder (half-written video traces) and learn from the records how long
         healing takes. ``queue``: also queue every solve that ``needs`` healing, ``AGAIN`` for
-        timed solves and solves with a video, ``OLD`` for older ones (the app does not: a
-        solve is healed when the person asks). How many were added."""
+        timed solves and solves with a video, ``OLD`` for older ones (the app does not: only
+        new solves are queued unasked, by the ``heal_mode`` setting). How many were added."""
         from mlcube.analytics.history import SolveHistory
 
         for part in self.folder.glob(".*.video.part.npz"):  # left by a worker stopped mid-write
