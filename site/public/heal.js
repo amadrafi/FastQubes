@@ -1,6 +1,7 @@
-// How healing works: a cube solves while the moves the camera read are put right beside it.
-// It is a real solve, played at the speed it was done. The page itself holds the last picture (the
-// healed moves and the solved cube), so it reads the same without this file or without motion.
+// How a solve is reconstructed ("healing" in the code and the app): a cube solves while the moves
+// the camera read are put right beside it. It is a real solve, played at the speed it was done.
+// The page itself holds the last picture (the healed moves and the solved cube), so it reads the
+// same without this file or without motion.
 
 // ---- the solve ---------------------------------------------------------------------------------
 // MOVES: [as read, healed]. null as read: a move that was missed; null healed: one never made.
@@ -162,7 +163,7 @@ function start() {
     });
     rows.forEach((row, k) => set(row, step && step.row === k ? 'step on' : 'step'));
     for (const kind of Object.keys(count)) say($(`heal-${kind}`), String(count[kind]));
-    say($('heal-title'), done ? 'Moves, healed' : count.changed ? 'Healing the moves' : 'Moves as read');
+    say($('heal-title'), done ? 'Reconstruction' : count.changed ? 'Reconstructing' : 'Moves as first read');
 
     const ran = step && step.move ? Math.max(0, (t - step.turn) / (step.to - step.turn)) : 0;
     say($('heal-clock'), (done ? END : step ? step.clock + (step.next - step.clock) * ran : 0).toFixed(2));

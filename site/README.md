@@ -14,5 +14,6 @@ record and the certificate of `cube.amadrafi.dev` (`wrangler.jsonc`) by itself.
   here. macOS blocks it until its "from the internet" mark is taken off (`xattr -cr`), as the app is
   not notarized; Homebrew does that by itself. With a notarized app that step and the note under it
   can go.
-- `heal.js`: the healing section, a real solve (19 December 2026). Its moves are also in `index.html`,
+- `heal.js`: the reconstruction section ("healing" in the app and the code; the page says reconstruction,
+  the word cubers know), a real solve (19 December 2026). Its moves are also in `index.html`,
   already healed, for visitors without scripts or with motion turned off: change both together.

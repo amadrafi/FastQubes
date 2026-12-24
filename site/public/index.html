@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FastQubes: the speedcubing timer that helps you get faster</title>
-  <meta name="description" content="An open source cube timer for the Mac. It watches your solves through a webcam and writes down the moves. Runs locally.">
+  <title>FastQubes: the speedcubing timer that reconstructs your solves</title>
+  <meta name="description" content="Automatic reconstruction of your solves from a webcam. A free, open source speedcubing timer that runs locally on your Mac.">
   <meta name="theme-color" content="#0c0c0c">
   <link rel="canonical" href="https://cube.amadrafi.dev/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://cube.amadrafi.dev/">
-  <meta property="og:title" content="The speedcubing timer that helps you get faster">
-  <meta property="og:description" content="Open source. Runs locally. Mac only for now.">
+  <meta property="og:title" content="The speedcubing timer that reconstructs your solves">
+  <meta property="og:description" content="Automatic reconstruction from your webcam. Open source. Runs locally. Mac only for now.">
   <meta property="og:image" content="https://cube.amadrafi.dev/demo.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -38,7 +38,10 @@
     <main>
       <div class="hero">
         <div class="words">
-          <h1>The speedcubing timer that helps you get faster</h1>
+          <div class="title">
+            <h1>The speedcubing timer that reconstructs your solves</h1>
+            <p>Solve in front of a webcam and get your moves written out, from cross to PLL. It all runs locally on your Mac.</p>
+          </div>
           <div class="install">
             <fieldset class="switch">
               <legend>How to install</legend>
@@ -109,8 +112,8 @@
 
       <section class="healing">
         <div class="say">
-          <h2>Fast fingers hide turns. Healing finds them.</h2>
-          <p>After a solve, FastQubes goes through the video again and looks for the moves that really take your scramble to solved. It takes about 2 minutes, on your Mac.</p>
+          <h2>Automatic reconstruction of your solves.</h2>
+          <p>No more typing out moves from slow motion video. FastQubes goes through the recording and works out the moves that take your scramble to solved. It takes about 2 minutes, all on your Mac, and it tells you when it isn't sure.</p>
         </div>
         <div class="heal solved" id="heal">
           <div class="pane heal-left">
@@ -161,7 +164,7 @@
           </div>
           <div class="pane heal-right">
             <div class="heal-head">
-              <h3 id="heal-title">Moves, healed</h3>
+              <h3 id="heal-title">Reconstruction</h3>
               <p class="legend"><span><i class="changed">R</i><span id="heal-changed">5</span> changed</span><span><i class="added">R</i><span id="heal-added">1</span> added</span><span><i class="removed">R</i><span id="heal-removed">1</span> removed</span></p>
             </div>
             <div class="step"><span>Cross</span><div><span class="move past">U</span><span class="move past changed">L2</span><span class="move past">F'</span><span class="move past">R'</span><span class="move past">F</span></div></div>
