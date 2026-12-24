@@ -36,7 +36,7 @@ function solveKeys(e: KeyboardEvent, id: string | null | undefined): boolean {
 
 function onKeyDown(e: KeyboardEvent) {
   wakeAudio();
-  if (isTyping(e.target) || toAsk(get())) return; // the welcome screen's buttons take their own keys
+  if (isTyping(e.target) || toAsk(get())) return; // the welcome screen's choices take their own keys
   if (modalOpen()) {
     // Dialogs handle their own keys; this catches Escape when focus has left the dialog.
     if (e.key === 'Escape') closeTopModal();

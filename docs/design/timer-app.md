@@ -115,11 +115,12 @@ from inspection keeps `solved`.
 
 Settings (`settings.json`, defaults): `{"inspection": false, "hold_time": 0.3,
 "start_mode": "scramble", "solve_display": "camera", "camera": null, "view": "overhead",
-"video_gb": 0, "heal_mode": null}`. `camera` is a name (null: the first one); `camera` and `view` cannot be changed
-during a solve. `video_gb`: the oldest videos are deleted above it (0: all are kept; a newly
+"video_gb": 0, "heal_mode": null}`. `camera` is a name (null: the first one); `camera` and `view`
+cannot be changed during a solve. `video_gb`: the oldest videos are deleted above it (0: all are kept; a newly
 installed app starts with 5). `heal_mode`: `"auto"` queues every new solve for healing, `"manual"` only
 what the person asks for; null: not asked yet, which works as manual, and the page shows its welcome
-screen (`web/src/components/welcome.tsx`) in place of the app until one is picked. `live.camera_error` in the snapshot says why there is no picture.
+screen (`web/src/components/welcome.tsx`) in place of the app until its Continue has saved a choice.
+`live.camera_error` in the snapshot says why there is no picture.
 
 ## HTTP API
 

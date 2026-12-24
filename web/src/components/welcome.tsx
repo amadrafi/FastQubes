@@ -39,13 +39,21 @@ function Example() {
   );
 }
 
+const PICKS: [mode: 'auto' | 'manual', what: string, more: string][] = [
+  ['auto', 'Every solve, automatically', 'Each new solve joins the healing queue.'],
+  ['manual', 'Only the ones I pick', 'You press Heal on the solves you want.'],
+];
+
 export function Welcome() {
+  const [mode, setMode] = useState<'auto' | 'manual'>('auto');
   const [saving, setSaving] = useState(false);
   const page = useRef<HTMLElement>(null);
   useEffect(() => page.current?.focus({ preventScroll: true }), []); // Tab starts here
-  const pick = async (heal_mode: 'auto' | 'manual') => {
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
     setSaving(true);
-    await saveSettings({ heal_mode }); // saved: the app takes this screen's place
+    await saveSettings({ heal_mode: mode }); // saved: the app takes this screen's place
     setSaving(false);
   };
   return (
@@ -58,21 +66,20 @@ export function Welcome() {
         </p>
         <Example />
         <h2 id="welcome-question">Which solves should FastQubes heal?</h2>
-        <div className="welcome-picks" role="group" aria-labelledby="welcome-question">
-          <button type="button" className="welcome-pick primary" disabled={saving} onClick={() => pick('auto')}>
-            <b>Every solve, automatically</b>
-            <span>Each new solve joins the healing queue.</span>
-          </button>
-          <button type="button" className="welcome-pick" disabled={saving} onClick={() => pick('manual')}>
-            <b>Only the ones I pick</b>
-            <span>Press Heal on a solve when you want its exact moves.</span>
-          </button>
-        </div>
+        <form id="welcome-form" className="welcome-picks" role="radiogroup" aria-labelledby="welcome-question" onSubmit={save}>
+          {PICKS.map(([value, what, more]) => (
+            <label key={value} className="welcome-pick">
+              <input type="radio" name="heal_mode" value={value} checked={mode === value} onChange={() => setMode(value)} />
+              <span><b>{what}</b>{more}</span>
+            </label>
+          ))}
+        </form>
         <ul className="welcome-facts">
           {FACTS.map(([icon, what, more]) => (
             <li key={icon}><Icon name={icon} /><span><b>{what}</b> {more}</span></li>
           ))}
         </ul>
+        <button type="submit" form="welcome-form" className="btn primary welcome-go" disabled={saving}>Continue</button>
       </div>
     </main>
   );

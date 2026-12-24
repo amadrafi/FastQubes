@@ -37,14 +37,17 @@ test('asked only while nothing was picked, and only where healing runs', () => {
   }
 });
 
-test.each([['Every solve', 'auto'], ['Only the ones', 'manual']])('“%s” saves %s and the question is gone', async (label, mode) => {
+test.each(['auto', 'manual'])('picking %s changes nothing until Continue saves it', async (mode) => {
   set({ snap: snap({ queue, settings: { heal_mode: null } }) });
-  const at = document.createElement('div');
+  const at = document.body.appendChild(document.createElement('div'));
   const root = createRoot(at);
   await act(async () => root.render(<Welcome />));
-  const button = [...at.querySelectorAll('button')].find((b) => b.textContent!.startsWith(label))!;
-  await act(async () => button.click());
+  await act(async () => at.querySelector<HTMLInputElement>(`input[value="${mode}"]`)!.click());
+  expect(did).toEqual([]);
+  expect(toAsk(get())).toBe(true);
+  await act(async () => at.querySelector('button')!.click());
   expect(did).toEqual([['/api/settings', { heal_mode: mode }]]);
   expect(toAsk(get())).toBe(false);
   await act(async () => root.unmount());
+  at.remove();
 });
