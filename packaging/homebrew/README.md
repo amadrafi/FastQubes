@@ -6,7 +6,8 @@ into `/Applications`, replaces it on `brew upgrade` and removes it on `brew unin
 
 The app is not notarized (that takes a paid Apple Developer account), and Homebrew marks what a cask
 fetches as from the internet, so macOS would refuse to open it. The cask takes that mark off, for
-this app only, after Homebrew has checked its SHA-256. With a notarized app that step can go.
+this app only, after Homebrew has checked its SHA-256. The release signs and notarizes the app, and
+leaves that step out of the cask, once it has the certificate: `packaging/macos/SIGNING.md`.
 
 For each release, with `0.2.0` as the example:
 

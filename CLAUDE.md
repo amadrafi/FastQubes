@@ -98,7 +98,8 @@ python scripts/replay_solves.py [runs/solves] [--image out.png --at 5]     # pas
 Release for Homebrew (`brew install amadrafi/tap/fastqubes`; steps in `packaging/homebrew/README.md`):
 `scripts/package_models.py` (models zip), `packaging/macos/build_app.sh` (the app with a Python of its own; packages
 pinned in `packaging/macos/requirements.txt` from the `app` extra, no PyTorch), `packaging/homebrew/make_cask.py`
-(cask: the app into `/Applications`, its quarantine mark taken off, as it is not notarized),
+(cask: the app into `/Applications`, its quarantine mark taken off, as it is not notarized; `packaging/macos/sign_app.sh`
+signs and notarizes it once the release has the secrets in `packaging/macos/SIGNING.md`),
 `.github/workflows/release.yml` (built on macOS 15). The landing page is `site/` (static, Cloudflare; `site/README.md`).
 
 ## Architecture

@@ -5,7 +5,8 @@
 
 ``--app`` is what ``packaging/macos/build_app.sh`` made and the release carries: its hash goes in.
 A cask is how Homebrew installs apps: into /Applications, replaced by an upgrade, removed by an
-uninstall. ``--name`` gives it another name, to try it beside the real one.
+uninstall. ``--name`` gives it another name, to try it beside the real one. ``--notarized`` is for
+an app that went through ``packaging/macos/sign_app.sh``: the cask then leaves macOS's mark on it.
 """
 
 import argparse
@@ -38,14 +39,7 @@ cask "{name}" do
     exec "$app/Contents/Resources/engine/bin/python3" -I -B -m mlcube.web.main "$@"
   SH
 
-  # The app has no paid Apple certificate, so macOS would refuse to open it while it is marked as
-  # from the internet. Homebrew has checked that it is the released file (sha256 above).
-  postflight_steps do
-    run "/usr/bin/xattr", args:           ["-dr", "com.apple.quarantine", "{{{{appdir}}}}/FastQubes.app"],
-                          writable_paths: ["FastQubes.app"], writable_base: :appdir
-  end
-
-  uninstall quit: "dev.amadrafi.fastqubes"
+{unmark}  uninstall quit: "dev.amadrafi.fastqubes"
 
   zap trash: [
     "~/Library/Application Support/dev.amadrafi.fastqubes",
@@ -61,6 +55,17 @@ cask "{name}" do
       ~/Library/Application Support/FastQubes
   EOS
 end
+"""
+
+# Left out for a notarized app, which macOS opens as it is.
+UNMARK = """\
+  # The app has no paid Apple certificate, so macOS would refuse to open it while it is marked as
+  # from the internet. Homebrew has checked that it is the released file (sha256 above).
+  postflight_steps do
+    run "/usr/bin/xattr", args:           ["-dr", "com.apple.quarantine", "{{appdir}}/FastQubes.app"],
+                          writable_paths: ["FastQubes.app"], writable_base: :appdir
+  end
+
 """  # noqa: E501 (Homebrew's own style lines the arguments up)
 
 
@@ -71,6 +76,7 @@ def main() -> None:
     parser.add_argument("--version", required=True)
     parser.add_argument("--app", type=Path, required=True, help="FastQubes-<version>.tar.xz")
     parser.add_argument("--name", default="fastqubes", help="of the cask and its command")
+    parser.add_argument("--notarized", action="store_true", help="the app is notarized by Apple")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -79,6 +85,7 @@ def main() -> None:
             github=GITHUB,
             name=args.name,
             version=args.version,
+            unmark="" if args.notarized else UNMARK,
             sha=hashlib.sha256(args.app.read_bytes()).hexdigest(),
         )
     )
