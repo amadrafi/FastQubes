@@ -13,7 +13,7 @@ const EXAMPLE: [read: string | null, healed: string][] = [
 ];
 
 const FACTS: [icon: string, what: string, more: string][] = [
-  ['mac', 'Stays on this Mac.', 'Healing runs here, and nothing is sent to a server.'],
+  ['mac', 'Stays on this Mac.', 'Reconstruction runs here, and nothing is sent to a server.'],
   ['clock', 'About 2 minutes a solve, on average.', 'It pauses while you’re solving.'],
   ['sliders', 'Not final.', 'You can change this in Settings at any time.'],
 ];
@@ -21,11 +21,11 @@ const FACTS: [icon: string, what: string, more: string][] = [
 function Example() {
   return (
     <div className="welcome-example" role="img"
-      aria-label="Example, a T perm: read live, three turns are missing and one is wrong; healed, they are added and corrected">
+      aria-label="Example, a T perm: read live, three turns are missing and one is wrong; reconstructed, they are added and corrected">
       <div className="welcome-moves">
         <span className="welcome-row">Read live</span>
         {EXAMPLE.map(([read], i) => <span key={i} className={read ? 'read' : 'missed'}>{read}</span>)}
-        <span className="welcome-row">Healed</span>
+        <span className="welcome-row">Reconstructed</span>
         {EXAMPLE.map(([read, healed], i) => (
           <span key={i} className={!read ? 'added' : read !== healed ? 'changed' : ''}>{healed}</span>
         ))}
@@ -40,8 +40,8 @@ function Example() {
 }
 
 const PICKS: [mode: 'auto' | 'manual', what: string, more: string][] = [
-  ['auto', 'Every solve, automatically', 'Each new solve joins the healing queue.'],
-  ['manual', 'Only the ones I pick', 'You press Heal on the solves you want.'],
+  ['auto', 'Every solve, automatically', 'Each new solve joins the reconstruction queue.'],
+  ['manual', 'Only the ones I pick', 'You press Reconstruct on the solves you want.'],
 ];
 
 export function Welcome() {
@@ -61,11 +61,11 @@ export function Welcome() {
       <div className="welcome-body">
         <h1 id="welcome-title">Get back the moves the camera missed</h1>
         <p className="welcome-lead">
-          Fast turns can slip past the camera. Healing reads the solve’s video again and tries to find the exact moves
-          from scramble to solved.
+          Fast turns can slip past the camera. Reconstruction reads the solve’s video again and tries to find the exact
+          moves from scramble to solved.
         </p>
         <Example />
-        <h2 id="welcome-question">Which solves should FastQubes heal?</h2>
+        <h2 id="welcome-question">Which solves should FastQubes reconstruct?</h2>
         <form id="welcome-form" className="welcome-picks" role="radiogroup" aria-labelledby="welcome-question" onSubmit={save}>
           {PICKS.map(([value, what, more]) => (
             <label key={value} className="welcome-pick">

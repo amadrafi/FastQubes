@@ -189,7 +189,7 @@ def outcome(
     found becomes the record's when it had none; when it differs from the record's, the healed
     moves are replayed from it (``SolveRecord.hold_for``)."""
     if healing is None:
-        info: dict = {"note": "nothing to heal from", "solves": False}
+        info: dict = {"note": "nothing to reconstruct from", "solves": False}
         healed, hold = None, record.hold
     else:
         info = healing.to_dict()
@@ -898,7 +898,7 @@ class HealQueue:
             del self._items[sid]
         self._changed()
         if err is not None:
-            info = {"status": "failed", "note": f"healing failed{what}", "solves": False,
+            info = {"status": "failed", "note": f"reconstruction failed{what}", "solves": False,
                     "models": self.models.name, "source": None}  # fmt: skip
             result = {"healed": None, "healing": info}
         if item.note:
@@ -1068,7 +1068,9 @@ class BackgroundHealer:
             if not job.done():
                 waiting.append((path, record, job))
             elif err := job.exception():
-                out.append((path, replace(record, healing={"note": f"healing failed: {err}"})))
+                out.append(
+                    (path, replace(record, healing={"note": f"reconstruction failed: {err}"}))
+                )
             else:
                 out.append((path, job.result()))
         self._jobs = waiting

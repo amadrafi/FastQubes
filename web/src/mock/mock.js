@@ -235,6 +235,8 @@ function summary(s) {
     healed: tp.healed && !!s.status && !(['queued', 'reading', 'healing'].includes(s.status) && !s.before),
     healing: ['queued', 'reading', 'healing'].includes(s.status),
     status: s.status || null,
+    can_heal: s.penalty !== 'DNF',
+    heal_stale: !!s.stale && ['verified', 'unsure', 'failed'].includes(s.status),
     video: !!s.video,
   };
 }
@@ -253,9 +255,7 @@ function detail(s) {
   const check = s.start_check;
   return {
     ...summary(s),
-    can_heal: s.penalty !== 'DNF',
     heal_why_not: s.penalty === 'DNF' ? 'the solve is marked not solved (DNF)' : null,
-    heal_stale: !!s.stale && ['verified', 'unsure', 'failed'].includes(s.status),
     record: { ...tp.record, time: s.time, penalty: s.penalty, scramble: tp.scramble, session: s.session, inspection: s.inspection, start_check: check, video: s.video, healing: healingOf(s, tp) },
     held_state: tp.held_state,
     moves: tp.moves,
