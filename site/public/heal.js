@@ -162,7 +162,7 @@ function start() {
     });
     rows.forEach((row, k) => set(row, step && step.row === k ? 'step on' : 'step'));
     for (const kind of Object.keys(count)) say($(`heal-${kind}`), String(count[kind]));
-    say($('heal-title'), done ? 'Moves, reconstructed' : count.changed ? 'Reconstructing the moves' : 'Moves as read');
+    say($('heal-title'), done ? 'Moves, healed' : count.changed ? 'Healing the moves' : 'Moves as read');
 
     const ran = step && step.move ? Math.max(0, (t - step.turn) / (step.to - step.turn)) : 0;
     say($('heal-clock'), (done ? END : step ? step.clock + (step.next - step.clock) * ran : 0).toFixed(2));
