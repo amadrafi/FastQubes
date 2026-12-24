@@ -1,11 +1,11 @@
 // The left side: sessions, statistics, the solves and the healing queue.
 
 import { memo, useEffect, useRef } from 'react';
-import { deleteSession, deleteSolve, newSession, openAnalytics, openSolve, renameSession, setPenalty, switchSession } from '../actions';
+import { deleteSession, deleteSolve, healSolve, newSession, openAnalytics, openSolve, renameSession, setPenalty, switchSession } from '../actions';
 import { ROW_STEP } from '../clock';
-import { fmt, fmtResult, HEAL_STATES, passOf, pct, place, queueInfo, type QueueInfo, roughly, startsIn, STEP_LABEL } from '../format';
+import { fmt, fmtResult, HEAL_STATES, healAction, pct, place, queueInfo, type QueueInfo, roughly, startsIn, STEP_LABEL } from '../format';
 import { session, sessionId, set, useStore } from '../store';
-import type { Seconds, Summary } from '../types';
+import type { Seconds, Step, Summary } from '../types';
 import { Icon, ProgressBar, Ring } from './bits';
 import { openSettings } from './settings';
 import { openShortcuts } from './shortcuts';
@@ -157,6 +157,7 @@ const SolveRow = memo(({ solve: s, number, active }: { solve: Summary; number: n
   const info = useStore((x) => queueInfo(x.snap?.queue, s.id));
   const healing = useStore((x) => (x.snap?.healing || []).includes(s.id));
   const res = fmtResult(s.time, s.penalty);
+  const heal = useStore((x) => (x.snap?.queue ? healAction(s, info) : null));
   const plus = s.penalty === '+2', dnf = s.penalty === 'DNF';
   return (
     <li className={`solve-row ${active ? 'active' : ''}`}>
@@ -170,6 +171,11 @@ const SolveRow = memo(({ solve: s, number, active }: { solve: Summary; number: n
         <ProgressBar fraction={info.progress.overall} className={`row-bar ${info.paused ? 'paused' : ''}`} />
       )}
       <div className="solve-actions">
+        {heal && (
+          <button className={`mini heal ${heal.action}`} title={heal.title} aria-label={heal.label} onClick={() => healSolve(s.id, heal.action)}>
+            <Icon name={heal.icon} size={14} />
+          </button>
+        )}
         <button className={`mini ${plus ? 'on' : ''}`} title={plus ? 'Remove +2' : 'Add +2'} onClick={() => setPenalty(s.id, plus ? '' : '+2')}>+2</button>
         <button className={`mini ${dnf ? 'on' : ''}`} title={dnf ? 'Remove DNF' : 'Mark DNF'} onClick={() => setPenalty(s.id, dnf ? '' : 'DNF')}>DNF</button>
         <button className="mini icon" title="Delete solve" aria-label="Delete solve" onClick={() => deleteSolve(s.id)}><Icon name="trash" size={14} /></button>
@@ -178,11 +184,14 @@ const SolveRow = memo(({ solve: s, number, active }: { solve: Summary; number: n
   );
 });
 
+/** As `ROW_STEP`, where the row has no room for the long word. */
+const short = (step: Step | null) => (step && step !== 'healing' ? ROW_STEP[step] : 'recon');
+
 /** Turns a second, or how far the solve's healing is. */
 function Pace({ solve: s, info }: { solve: Summary; info: QueueInfo | null }) {
   if (info?.kind === 'current') {
     const p = info.progress;
-    const what = p ? `${ROW_STEP[p.step] || 'healing'} ${pct(p.overall)}` : info.stage ? ROW_STEP[info.stage] : 'healing';
+    const what = p ? `${short(p.step)} ${pct(p.overall)}` : short(info.stage);
     return <span className={`tps q now ${info.paused ? 'paused' : ''}`}>{info.paused ? 'paused' : what}</span>;
   }
   if (info) return <span className="tps q">{place(info.position)} in queue</span>;
@@ -193,16 +202,16 @@ function Status({ solve: s, info, healing }: { solve: Summary; info: QueueInfo |
   if (info?.kind === 'current') {
     const p = info.progress;
     const left = p && p.left > 0 && !info.paused ? ` · ${roughly(p.left)} left` : '';
-    const title = p ? `${STEP_LABEL[p.step] || 'Healing'} · ${pct(p.overall)}${left}` : info.stage ? STEP_LABEL[info.stage] : 'Healing';
+    const title = p ? `${STEP_LABEL[p.step] || 'Reconstructing'} · ${pct(p.overall)}${left}` : info.stage ? STEP_LABEL[info.stage] : 'Reconstructing';
     return <span className="st busy" title={title}><Ring fraction={p?.overall} /></span>;
   }
-  if (info) return <span className="st queued" title={`${place(info.position)} in the healing queue · ${startsIn(info)}`}><Icon name="clock" size={13} /></span>;
+  if (info) return <span className="st queued" title={`${place(info.position)} in the reconstruction queue · ${startsIn(info)}`}><Icon name="clock" size={13} /></span>;
   const state = s.status && HEAL_STATES[s.status] ? s.status : s.healing || healing ? 'queued' : null;
   if (state) {
     const st = HEAL_STATES[state];
     return <span className={`st ${state}`} title={st.title}>{st.icon ? <Icon name={st.icon} size={13} /> : <Ring />}</span>;
   }
-  if (s.solved === true) return <span className="st ok" title={s.healed ? 'Tracked moves reach solved (healed)' : 'Tracked moves reach solved'}><Icon name="check" size={13} /></span>;
+  if (s.solved === true) return <span className="st ok" title={s.healed ? 'Tracked moves reach solved (reconstructed)' : 'Tracked moves reach solved'}><Icon name="check" size={13} /></span>;
   if (s.solved === false) return <span className="st bad" title="Tracked moves do not reach solved"><Icon name="x" size={13} /></span>;
   return <span className="st" />;
 }
@@ -219,7 +228,7 @@ function QueueNote() {
   const { current } = q;
   let what, count = null, more = null;
   if (p) {
-    what = [STEP_LABEL[p.step] || 'Healing', p.step === 'healing' ? passOf(p.text) : '', pct(p.overall)].filter(Boolean).join(' · ');
+    what = `${STEP_LABEL[p.step] || 'Reconstructing'} · ${pct(p.overall)}`;
     more = (
       <>
         <ProgressBar fraction={p.overall} className={q.paused ? 'paused' : ''} />
@@ -230,11 +239,11 @@ function QueueNote() {
       </>
     );
   } else { // nothing runs yet, or a server that sends no progress
-    what = q.paused ? 'Healing waits for the solve' : q.stage ? STEP_LABEL[q.stage] : 'Healing queued';
+    what = q.paused ? 'Reconstruction waits for the solve' : q.stage ? STEP_LABEL[q.stage] : 'Reconstruction queued';
     count = <span className="queue-count">{q.length} {q.length === 1 ? 'solve' : 'solves'}</span>;
   }
-  const title = q.paused ? 'Healing pauses while you solve, so the camera keeps every frame'
-    : current ? `Open the solve being healed${p?.text ? ` (${p.text})` : ''}` : '';
+  const title = q.paused ? 'Reconstruction pauses while you solve, so the camera keeps every frame'
+    : current ? `Open the solve being reconstructed${p?.text ? ` (${p.text})` : ''}` : '';
   return (
     <div className="queue-note" aria-live="polite" title={title}>
       <button className={`queue-btn ${p ? 'with-progress' : ''}`} disabled={!current} onClick={() => current && openSolve(current)}>

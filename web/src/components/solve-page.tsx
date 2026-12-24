@@ -1,18 +1,18 @@
 // One solve: video next to the 3D cube replaying the tracked moves, timeline with CFOP stage
-// bands, the moves (healed or as read), stages table, stats, penalty and delete.
+// bands, the moves (reconstructed or as read), stages table, stats, penalty and delete.
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { deleteSolve, go, openSolve, setPenalty } from '../actions';
 import { api } from '../api';
 import { Cube3D } from '../cube3d';
-import { fmt, fmtNum, fmtResult, queueInfo } from '../format';
+import { fmt, fmtNum, fmtResult } from '../format';
 import { page } from '../keys';
 import { Player, SPEEDS } from '../player';
 import { hasDiff, type List, type ShownMove, SolveModel } from '../solve-model';
 import { neighbours, session, useStore } from '../store';
 import type { Detail } from '../types';
 import { Icon, PenaltyControl, Segmented } from './bits';
-import { HealBadge, HealNote } from './heal-note';
+import { Reconstruction } from './reconstruction';
 
 const PAUSE = 0.3; // seconds between moves that count as a pause (analytics/solve.py PAUSE)
 
@@ -63,6 +63,7 @@ function Solve({ detail: d }: { detail: Detail }) {
   return (
     <div className="solve-page">
       <Head detail={d} model={model} />
+      <Reconstruction detail={d} />
       <Info detail={d} />
       <div className={`sp-media ${d.video ? '' : 'no-video'}`}>
         {d.video && <Video src={d.video} player={player} />}
@@ -101,7 +102,6 @@ function Verdict({ detail: d }: { detail: Detail }) {
 function Head({ detail: d, model }: { detail: Detail; model: SolveModel }) {
   const nb = useStore((s) => neighbours(s, d.id));
   const name = useStore((s) => session(s)?.name);
-  const info = useStore((s) => queueInfo(s.snap?.queue, d.id));
   const timed = typeof d.time === 'number';
   const res = timed ? fmtResult(d.time, d.penalty) : { main: fmt(model.duration), note: '' };
   return (
@@ -113,7 +113,6 @@ function Head({ detail: d, model }: { detail: Detail; model: SolveModel }) {
           {res.note && <span className="sp-time-note">{d.penalty === '+2' ? `${fmt(d.time)} + 2` : res.note}</span>}
           {!timed && <span className="sp-time-note">tracked, not timed</span>}
           <Verdict detail={d} />
-          <span className="heal-badge-slot"><HealBadge detail={d} info={info} /></span>
         </div>
         <div className="sp-meta">{[nb.number && `Solve ${nb.number}`, whenText(d.when), name].filter(Boolean).join(' · ')}</div>
       </div>
@@ -316,7 +315,7 @@ const Track = memo(({ model }: { model: SolveModel }) => {
 
 // ---- moves ----------------------------------------------------------------------------------------
 
-const LISTS: [List, string][] = [['moves', 'Healed'], ['read', 'As read']];
+const LISTS: [List, string][] = [['moves', 'Reconstructed'], ['read', 'As read']];
 
 const Moves = memo(({ player, model, current, toggle }: {
   player: Player; model: SolveModel; current: number; toggle: ((list: List) => void) | null;
@@ -332,7 +331,7 @@ const Moves = memo(({ player, model, current, toggle }: {
         onClick={index === undefined ? undefined : () => player.seekIndex(index + 1)}>{m.text}</span>
     );
   };
-  const label = model.list === 'read' ? 'Moves as read' : model.detail.healed ? 'Moves, healed' : 'Moves';
+  const label = model.list === 'read' ? 'Moves as read' : model.detail.healed ? 'Moves, reconstructed' : 'Moves';
   return (
     <section className="card sp-moves">
       <div className="card-head">
@@ -416,7 +415,6 @@ const Stages = memo(({ player, model, stage }: { player: Player; model: SolveMod
 });
 
 function Statistics({ detail: d }: { detail: Detail }) {
-  const info = useStore((s) => queueInfo(s.snap?.queue, d.id));
   const st = d.stats || {};
   const rows: [string, string][] = [
     ['Moves', `${st.stm ?? '–'} STM · ${st.etm ?? '–'} ETM · ${st.htm ?? '–'} HTM · ${st.qtm ?? '–'} QTM`],
@@ -428,10 +426,9 @@ function Statistics({ detail: d }: { detail: Detail }) {
   return (
     <section className="card sp-stats">
       <div className="card-head"><h2>Stats</h2></div>
-      <div className="heal-slot"><HealNote detail={d} info={info} /></div>
       <dl className="kv">{rows.flatMap(([k, v]) => [<dt key={k}>{k}</dt>, <dd key={`${k}:`}>{v}</dd>])}</dl>
       <p className="stats-note">
-        Counted on the {d.healed ? 'healed moves' : 'moves as read'}. TPS over the solve divides by the official time.
+        Counted on the {d.healed ? 'reconstructed moves' : 'moves as read'}. TPS over the solve divides by the official time.
       </p>
     </section>
   );

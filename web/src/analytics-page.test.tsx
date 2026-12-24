@@ -44,12 +44,12 @@ test('a session without solves says what will be here', async () => {
   expect(await show([])).toContain('No timed solves in this session yet');
 });
 
-test('without a whole solve it offers healing, and asks for every one', async () => {
+test('without a whole solve it offers reconstruction, and asks for every one', async () => {
   const text = await show([solve('a'), solve('b'), solve('c', { status: 'failed' })]);
-  expect(text).toContain('Healing finds the moves the camera missed');
+  expect(text).toContain('Reconstructing a solve finds the moves the camera missed');
   expect(text).toContain('From the 0 of 3 solves');
   expect(text).not.toContain('Recognition');
-  const heal = [...at.querySelectorAll('button')].find((b) => b.textContent === 'Heal 2 solves')!;
+  const heal = [...at.querySelectorAll('button')].find((b) => b.textContent === 'Reconstruct 2 solves')!;
   await act(async () => heal.click());
   expect(served.did.filter((x) => x.startsWith('POST'))).toEqual(['POST /api/solves/a/heal', 'POST /api/solves/b/heal']);
 });

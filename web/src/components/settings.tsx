@@ -72,21 +72,21 @@ function Choice<K extends 'start_mode' | 'solve_display'>({ label, about, name, 
 
 const HEAL_MODES: Options<'manual' | 'auto'> = [['manual', 'Manual'], ['auto', 'Automatic']];
 const HEALS = {
-  manual: 'You press Heal on the solves you want healed.',
-  auto: 'Each new solve joins the healing queue when you finish it.',
+  manual: 'You press Reconstruct on the solves you want.',
+  auto: 'Each new solve joins the reconstruction queue when you finish it.',
 };
 
 function HealMode({ start }: { start: 'manual' | 'auto' }) {
   const [mode, pick] = useSaved(start, (heal_mode) => saveSettings({ heal_mode }));
   return (
     <div className="set-block">
-      <div className="set-label">Healing</div>
+      <div className="set-label">Reconstruction</div>
       <div className="set-desc">Reads a solve’s video again and tries to find the exact moves from scramble to solved.</div>
-      <Segmented label="Healing" className="wide" options={HEAL_MODES} value={mode} onPick={pick} />
+      <Segmented label="Reconstruction" className="wide" options={HEAL_MODES} value={mode} onPick={pick} />
       <div className="set-now" aria-live="polite">{HEALS[mode]}</div>
       <div className="set-desc">
-        It all runs on this Mac: nothing is sent to a server. A solve takes about 2 minutes on average, and healing
-        pauses while you’re solving.
+        It all runs on this Mac: nothing is sent to a server. A solve takes about 2 minutes on average, and
+        reconstruction pauses while you’re solving.
       </div>
     </div>
   );

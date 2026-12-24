@@ -115,11 +115,11 @@ export class SolveModel {
     return this.aligned.map(({ change: c, index }) => {
       if (index !== null) near = this.bestStage[index];
       if (c.kind === 'removed') {
-        return { text: c.heard || '', kind: 'removed', stage: near, title: `Read as ${c.heard}, removed by healing` };
+        return { text: c.heard || '', kind: 'removed', stage: near, title: `Read as ${c.heard}, removed in the reconstruction` };
       }
       const whole = index !== null ? this.detail.moves[index].move : null;
       const title = [
-        c.kind === 'changed' ? `Read as ${c.heard}` : c.kind === 'added' ? 'Added by healing' : '',
+        c.kind === 'changed' ? `Read as ${c.heard}` : c.kind === 'added' ? 'Added in the reconstruction' : '',
         whole === null ? '(cancels out)' : whole !== c.move ? `(part of ${whole})` : '',
       ];
       return {
