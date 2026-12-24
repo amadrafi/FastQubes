@@ -649,6 +649,12 @@ def _cross_distances(colour: int) -> np.ndarray:
     return dist, edges, table, power
 
 
+def fewest_cross_moves(state: np.ndarray, colour: int) -> int:
+    """Fewest face turns that solve the cross of ``colour`` (index into ``FACES``) from a state."""
+    dist, edges, table, power = _cross_distances(colour)
+    return int(dist[table[np.asarray(state)[edges]] @ power])
+
+
 def _cross_edges(colour: int) -> list[int]:
     return [i for i in range(8, 20) if colour in [f // 9 for f in PLACES[i]]]
 

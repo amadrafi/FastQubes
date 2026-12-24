@@ -757,6 +757,33 @@ def test_solve_detail_stages_when_the_moves_solve(make):
     assert d["stages"] is not None and d["stages"][-1]["name"] == "PLL"
 
 
+def test_analytics_has_every_timed_solve_and_what_it_was_made_of(make):
+    scramble = "R U R' U'"
+    texts = iter([scramble, *SCRAMBLES])
+    app = make(script=_moves("U R U' R'", 1.5))
+    app._new_scramble = lambda: next(texts)
+    app.scramble("next")
+    app.cube.state = _state(scramble)
+    solved = _solve(app, 0.5, 3.0)
+    other = _solve(app, 5.0, 2.0)  # no moves heard: nothing to break down
+    out = app.analytics()
+    assert out["session"] == app.snapshot()["session"]
+    first, second = out["solves"]  # oldest first
+    assert (first["id"], second["id"]) == (solved, other)
+    assert first["time"] == pytest.approx(3.0) and first["ao5"] is None
+    assert len(first["parts"]["stages"]) == 7 and first["parts"]["pll"] == "skip"
+    assert second["parts"] is None and second["can_heal"] is False  # healing is off here
+    assert app.analytics("nothing") == {
+        "session": "nothing",
+        "solves": [],
+        "cases": {"oll": {}, "pll": {}},
+    }
+    app.set_penalty(solved, "DNF")  # the record changed: worked out again
+    assert app.analytics()["solves"][0]["penalty"] == "DNF"
+    app.delete_solve(solved)
+    assert [s["id"] for s in app.analytics()["solves"]] == [other]
+
+
 # ------------------------------------------------------------------ the rest of the page's actions
 def test_scrambles_next_and_previous(make):
     app = make()

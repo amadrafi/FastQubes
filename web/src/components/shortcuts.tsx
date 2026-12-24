@@ -24,6 +24,7 @@ const KEYS: [string, [string, string][]][] = [
   ]],
   ['Anywhere', [
     ['?', 'This list'],
+    ['A', 'Analytics'],
     [',', 'Settings'],
   ]],
 ];

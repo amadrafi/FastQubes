@@ -25,7 +25,8 @@ position and how many videos to keep are in Settings.
 A csTimer-style timer: WCA random-state scrambles, hold space to start, any key to stop, optional
 15 s inspection with WCA penalties, sessions, +2 / DNF, best and ao5 / ao12 / ao50 / ao100. The
 camera checks the scramble and records every solve. Click a solve to see its video next to a 3D cube,
-the moves, and the time of each CFOP stage. Heal corrects the moves with the colours the camera saw
+the moves, and the time of each CFOP stage. Analytics (key A) shows where your average solve goes: turning
+and pausing by stage, recognition, your slowest OLL and PLL cases. Heal corrects the moves with the colours the camera saw
 (about 2 minutes a solve on average; Retry after a failed or unsure one, Stop to end it): every new
 solve or only the ones you pick, all on your Mac. Keys: `?`.
 

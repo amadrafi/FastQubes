@@ -1,7 +1,7 @@
 // Keyboard and mouse: the timer's presses, and the shortcuts of both views (components/shortcuts.tsx
 // lists them).
 
-import { deleteSolve, go, importSolves, isPressed, onBlur, openSolve, route, scramble, send, setPenalty } from './actions';
+import { deleteSolve, go, importSolves, isPressed, onBlur, openAnalytics, openSolve, route, scramble, send, setPenalty } from './actions';
 import { closeTopModal, modalOpen } from './components/dialogs';
 import { openSettings } from './components/settings';
 import { openShortcuts } from './components/shortcuts';
@@ -63,8 +63,13 @@ function onKeyDown(e: KeyboardEvent) {
   // A shortcut is meant for the page, not for the button a mouse click left the focus on.
   const focused = document.activeElement;
   if (focused instanceof HTMLButtonElement && !['Tab', 'Enter', ...MODIFIERS].includes(e.key)) focused.blur();
-  return s.route.view === 'solve' ? onSolvePage(e, s.route.id) : onTimer(e);
+  if (s.route.view === 'timer') return onTimer(e);
+  if (isAnalytics(e)) return openAnalytics();
+  if (s.route.view === 'solve') return onSolvePage(e, s.route.id);
+  if (e.key === 'Escape') go('#/');
 }
+
+const isAnalytics = (e: KeyboardEvent) => e.key.toLowerCase() === 'a' && !e.metaKey && !e.ctrlKey && !e.altKey;
 
 function onSolvePage(e: KeyboardEvent, id: string | null) {
   if (solveKeys(e, id)) return;
@@ -96,6 +101,7 @@ function onTimer(e: KeyboardEvent) {
   // Cancels inspection or a hold; while waiting, the server starts the start check again.
   if (e.key === 'Escape') return send('escape');
   if (!isIdle(s)) return;
+  if (isAnalytics(e)) return openAnalytics();
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.metaKey) {
     e.preventDefault();
     return void scramble(e.key === 'ArrowLeft' ? 'prev' : 'next');

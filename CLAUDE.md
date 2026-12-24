@@ -142,6 +142,8 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   (`analytics/scramble.py`, kociemba random-state), the start check (`web/check.py`, top face vs scramble) or scan,
   `TurnTracking` + `FacingTracker` during the solve, `web/recorder.py` (1080p H.264 per attempt), saving, healing,
   sessions and averages (`analytics/history.py` `Sessions`, `analytics/stats.py`), CFOP stages (`analytics/cfop.py`).
+  The analytics page (key A) averages what `analytics/breakdown.py` says of single solves (stages, pauses, last-layer
+  cases, shortest cross) in `web/src/analytics.ts`; it uses only solves whose moves reach solved.
   The 8 / 12 s inspection alerts are WAV clips `web/voice.py` makes once with the Mac's best voice (`say.swift`,
   AVSpeechSynthesizer; browsers' own speech uses old voices that crackle), played with Web Audio.
   The program itself is `web/main.py` (`scripts/cube_timer.py` in a checkout, the `fastqubes` command installed);

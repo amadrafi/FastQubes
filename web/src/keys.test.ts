@@ -103,3 +103,21 @@ test('on the solve page the player takes the keys, up and down change the solve'
   key('keydown', 'ArrowUp');
   expect(location.hash).toBe('#/solve/a');
 });
+
+test('A opens the analytics between solves, Escape goes back', () => {
+  at('running');
+  key('keydown', 'a'); // stops the timer, as any key
+  key('keyup', 'a');
+  expect(get().route.view).toBe('timer');
+  at('idle');
+  key('keydown', 'a', { metaKey: true });
+  expect(location.hash).not.toBe('#/analytics');
+  key('keydown', 'a');
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  expect(get().route.view).toBe('analytics');
+  key('keydown', ' '); // no attempt starts from here
+  expect(did).toEqual(['input press', 'input release']);
+  key('keydown', 'Escape');
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  expect(get().route.view).toBe('timer');
+});

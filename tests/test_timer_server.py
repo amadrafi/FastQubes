@@ -160,6 +160,8 @@ def test_solves_sessions_penalties_and_videos(served):
     assert status == 200 and detail["time"] == pytest.approx(2.0)
     assert detail["video"] == f"/video/{sid}.mp4"
     assert _call(base + "/api/solves/solve_20000101_000000")[0] == 404
+    status, out, _ = _call(base + "/api/analytics")
+    assert status == 200 and [s["id"] for s in out["solves"]] == [sid]
     status, detail, _ = _call(base + f"/api/solves/{sid}", "POST", {"penalty": "+2"})
     assert status == 200 and detail["penalty"] == "+2"
     assert _call(base + f"/api/solves/{sid}", "POST", {"penalty": "+5"})[0] == 400

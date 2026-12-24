@@ -167,6 +167,38 @@ export interface Detail extends Omit<Summary, 'video' | 'moves'> {
   heal_stale?: boolean;
 }
 
+/** What a solve was made of (analytics/breakdown.py); seconds from the timer start. */
+export interface Parts {
+  stages: { start: number; end: number; look: number | null; moves: number }[]; // Cross to PLL
+  pauses: [number, number][];
+  oll: string | null; // "skip", or null for a case not known
+  pll: string | null;
+  cross_best: number;
+  rotations: number;
+}
+
+/** A solve as the analytics page takes it (`GET /api/analytics`). */
+export interface Analysed {
+  id: string;
+  when: string;
+  time: number;
+  penalty: Penalty;
+  status: HealStatus | null;
+  inspection: number | null;
+  can_heal: boolean;
+  ao5: Seconds;
+  ao12: Seconds;
+  parts: Parts | null;
+}
+
+export type CaseKind = 'oll' | 'pll';
+
+export interface Analytics {
+  session: string;
+  solves: Analysed[]; // oldest first
+  cases: Record<CaseKind, Record<string, Record<'U' | 'F' | 'R' | 'B' | 'L', string>>>;
+}
+
 declare global {
   interface Window {
     MLCUBE_MOCK?: { camera: string }; // set by ?mock (mock/mock.js)
