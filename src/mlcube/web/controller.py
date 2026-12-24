@@ -822,7 +822,13 @@ class TimerApp:
             self._summaries[sid] = cached = (key, summary)
         waiting = self.queue.state(sid) if self.queue is not None else None
         status = waiting or cached[1]["status"]
-        return {**cached[1], "status": status, "healing": status in WAITING}
+        return {
+            **cached[1],
+            "status": status,
+            "healing": status in WAITING,
+            "can_heal": self.queue is not None and healable(record),
+            "heal_stale": self.queue is not None and self.queue.stale(record),
+        }
 
     def analytics(self, session: str | None = None) -> dict:
         """A session's timed solves for the analytics page, oldest first, each with its running
@@ -850,9 +856,11 @@ class TimerApp:
                     seen[name] = picture(kind, name)
             solves.append(
                 {
-                    **{k: summary[k] for k in ("id", "when", "time", "penalty", "status")},
+                    **{
+                        k: summary[k]
+                        for k in ("id", "when", "time", "penalty", "status", "can_heal")
+                    },
                     "inspection": entry.record.inspection,
-                    "can_heal": self.queue is not None and healable(entry.record),
                     "ao5": averages[5][i],
                     "ao12": averages[12][i],
                     "parts": parts,
@@ -902,9 +910,7 @@ class TimerApp:
         queue = self.queue
         return {
             **summary,
-            "can_heal": queue is not None and healable(record),
             "heal_why_not": None if queue is None or healable(record) else _unhealable(record),
-            "heal_stale": queue is not None and queue.stale(record),
             "record": record.to_dict(),
             "held_state": held,
             "moves": _rel(best, t0),
@@ -946,14 +952,14 @@ class TimerApp:
             self.solves_version += 1
 
     def heal(self, sid: str, action: str = "start") -> None:
-        """``start``: queue the solve's healing (the page's Heal, Retry and Heal again; after a
-        failed healing, or an unsure one with the current models, it tries other settings too,
-        ``ui.healer.heal_stage``). ``stop``: take it out of the queue, ending the healing under
-        way."""
+        """``start``: queue the solve's healing (the page's Reconstruct, Retry and Reconstruct
+        again; after a failed healing, or an unsure one with the current models, it tries other
+        settings too, ``ui.healer.heal_stage``). ``stop``: take it out of the queue, ending the
+        healing under way."""
         if action not in ("start", "stop"):
             raise ValueError(f"unknown action {action!r}")
         if self.queue is None:
-            raise ValueError("healing is off")
+            raise ValueError("reconstruction is off")
         path = self.solve_path(sid)
         if action == "stop":
             with self._heal_lock:

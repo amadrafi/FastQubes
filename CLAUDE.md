@@ -151,7 +151,8 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   waits for cameras. Python opens the camera, never the page. The server refuses requests other sites make
   (`server.py` `_guard`). `video_gb` (0 in a checkout: keep all) deletes the oldest videos.
   `analytics/transfer.py` copies solves in from another folder.
-  Healing runs when asked on the solve page (Heal, Retry, Heal again, Stop: `POST /api/solves/<id>/heal`) or for every
+  People read "Reconstruct" for healing (page, Settings, landing page, notes); code, API and files say heal.
+  Healing runs when asked at the top of the solve page or on a solve in the rail (Reconstruct, Retry, Stop: `POST /api/solves/<id>/heal`) or for every
   new solve (setting `heal_mode`: null until the page's `welcome.tsx` has asked) through
   `ui/healer.py` `HealQueue` (first asked first, one worker process; removing a solve kills its worker). A heal
   that does not solve from the video tries the live reading; a Retry (failed or unsure) also tries

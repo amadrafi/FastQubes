@@ -16,7 +16,7 @@ const KEYS: [string, [string, string][]][] = [
     ['Shift ← →', 'Back / forward 1 s'],
     ['Home End', 'Start / end'],
     ['1 2 3 4', 'Speed 0.25× / 0.5× / 1× / 2×'],
-    ['H', 'Healed / as read moves'],
+    ['H', 'Reconstructed / as read moves'],
     ['↑ ↓', 'Newer / older solve'],
     ['Ctrl 1 2 3', 'This solve: OK / +2 / DNF'],
     ['Ctrl Z', 'Delete this solve'],

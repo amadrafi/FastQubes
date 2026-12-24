@@ -537,6 +537,7 @@ def test_healing_runs_when_asked_for_and_keeps_a_penalty_set_meanwhile(make):
     assert record.healing["status"] == "verified" and record.penalty == "+2"
     summary = app.solves()["solves"][0]
     assert summary["healed"] is True and summary["status"] == "verified"
+    assert summary["can_heal"] is True and summary["heal_stale"] is False
     assert summary["healing"] is False and app.snapshot()["queue"]["length"] == 0
 
 
@@ -553,6 +554,7 @@ def test_manual_dnf_is_not_healed_and_taking_it_back_makes_it_healable(make):
     assert SolveRecord.load(app.solve_path(sid)).healing is None  # the heal that ran is dropped
     detail = app.solve_detail(sid)
     assert not detail["can_heal"] and "DNF" in detail["heal_why_not"]
+    assert app.solves()["solves"][0]["can_heal"] is False  # the list knows without the detail
     with pytest.raises(ValueError, match="DNF"):
         app.heal(sid)
     app.set_penalty(sid, "")

@@ -169,9 +169,9 @@ export const setPenalty = (id: string, penalty: Penalty) =>
     await loadSolves();
   });
 
-/** Heal, Retry, Heal again (`start`) or Stop, Cancel (`stop`) on a solve's page. */
+/** Reconstruct, Retry (`start`) or Stop, Cancel (`stop`), as `healAction` in format.ts offers. */
 export const healSolve = (id: string, action: 'start' | 'stop') =>
-  attempt(action === 'stop' ? 'Could not stop the healing' : 'Could not start healing', async () => {
+  attempt(action === 'stop' ? 'Could not stop the reconstruction' : 'Could not start the reconstruction', async () => {
     await api('POST', `/api/solves/${id}/heal`, { action });
     onSnapshot(await api<Snapshot>('GET', '/api/state')); // the queue at once, not at the next event
     await loadSolves();
@@ -179,7 +179,7 @@ export const healSolve = (id: string, action: 'start' | 'stop') =>
 
 /** Asks for the healing of several solves, first to last. */
 export const healSolves = (ids: string[]) =>
-  attempt('Could not start healing', async () => {
+  attempt('Could not start the reconstruction', async () => {
     try {
       for (const id of ids) await api('POST', `/api/solves/${id}/heal`, { action: 'start' });
     } finally { // those asked for before one failed are in the queue
