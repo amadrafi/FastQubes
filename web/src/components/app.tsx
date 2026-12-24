@@ -1,5 +1,6 @@
 import { useLayoutEffect } from 'react';
 import { inFocus, phaseOf, toAsk, useStore } from '../store';
+import { AnalyticsPage } from './analytics-page';
 import { Dialogs, Toasts } from './dialogs';
 import { Rail } from './rail';
 import { SolvePage } from './solve-page';
@@ -18,7 +19,9 @@ export function App() {
         <div id="app">
           <Rail />
           <main className="main">
-            {route.view === 'timer' ? <TimerView /> : cube && <SolvePage key={route.id} id={route.id!} />}
+            {route.view === 'timer' ? <TimerView />
+              : route.view === 'analytics' ? <AnalyticsPage />
+                : cube && <SolvePage key={route.id} id={route.id!} />}
           </main>
         </div>
       )}

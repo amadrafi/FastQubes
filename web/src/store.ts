@@ -20,7 +20,7 @@ export interface State {
   currentSession: string | null; // from the sessions list; the snapshot's goes first
   solves: Summary[]; // of the session, newest first
   stats: Stats | null;
-  route: { view: 'timer' | 'solve'; id: string | null };
+  route: { view: 'timer' | 'solve' | 'analytics'; id: string | null };
   menu: boolean; // the sessions menu is open
   dialogs: Dialog[];
   toasts: { key: number; text: string; kind: string }[];

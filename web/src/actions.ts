@@ -103,11 +103,13 @@ export function go(hash: string) {
   else route();
 }
 
+export const openAnalytics = () => go('#/analytics');
 export const openSolve = (id: string) => go(`#/solve/${id}`);
 
 export function route() {
   const m = /^#\/solve\/(.+)$/.exec(location.hash);
-  const next = m ? { view: 'solve' as const, id: decodeURIComponent(m[1]) } : { view: 'timer' as const, id: null };
+  const next = m ? { view: 'solve' as const, id: decodeURIComponent(m[1]) }
+    : { view: location.hash === '#/analytics' ? 'analytics' as const : 'timer' as const, id: null };
   const now = get().route;
   if (next.view === now.view && next.id === now.id) return;
   set({ route: next });
@@ -175,6 +177,17 @@ export const healSolve = (id: string, action: 'start' | 'stop') =>
     await loadSolves();
   });
 
+/** Asks for the healing of several solves, first to last. */
+export const healSolves = (ids: string[]) =>
+  attempt('Could not start healing', async () => {
+    try {
+      for (const id of ids) await api('POST', `/api/solves/${id}/heal`, { action: 'start' });
+    } finally { // those asked for before one failed are in the queue
+      void refreshState();
+      await loadSolves();
+    }
+  });
+
 export async function deleteSolve(id: string) {
   const s = get().solves.find((x) => x.id === id);
   const what = s ? fmtResult(s.time, s.penalty).main : '–';
@@ -203,7 +216,7 @@ export const switchSession = (id: string) =>
   attempt('Could not switch session', async () => {
     await api('POST', `/api/sessions/${id}`, { current: true });
     nowIn(id);
-    go('#/');
+    if (get().route.view !== 'analytics') go('#/'); // which shows the other session's
     await loadSolves();
     void loadSessions();
   });

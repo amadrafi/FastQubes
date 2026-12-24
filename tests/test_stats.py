@@ -1,6 +1,6 @@
 import pytest
 
-from mlcube.analytics.stats import DNF, session_stats, trimmed
+from mlcube.analytics.stats import DNF, running, session_stats, trimmed
 
 INF = float("inf")
 EMPTY = {
@@ -92,3 +92,12 @@ def test_ao100_drops_five_each_end():
 def test_all_dnf():
     s = session_stats([INF, INF])
     assert s["best"] == DNF and s["worst"] == DNF and s["mean"] is None and s["count"] == 2
+
+
+def test_running_averages_keep_their_place():
+    assert running([10.0, 12.0], 5) == [None, None]
+    out = running([10.0, 12.0, 11.0, 13.0, 9.0, INF, INF], 5)
+    assert out[:4] == [None] * 4 and out[4] == pytest.approx(11.0)
+    assert out[5] == pytest.approx(12.0)  # one DNF is dropped as the worst
+    assert out[6] == DNF
+    assert running([], 12) == []

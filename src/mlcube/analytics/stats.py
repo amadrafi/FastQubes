@@ -45,6 +45,13 @@ def rolling_averages(results: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
+def running(results: Sequence[float | None], n: int) -> list[float | str | None]:
+    """The average of ``n`` ending at each of ``results``; None for the first ``n - 1``. For
+    results that were all timed (no None among them), so that each keeps its place."""
+    rolling = rolling_averages(np.array(results, float), n)
+    return [None] * (len(results) - len(rolling)) + [_value(x) for x in rolling]
+
+
 def session_stats(results: Sequence[float | None]) -> dict:
     """The contract's stats dict for ``results`` (oldest first); see the module docstring."""
     times = np.array([r for r in results if r is not None], float)

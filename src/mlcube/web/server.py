@@ -200,6 +200,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(app.solves((query.get("session") or [None])[0]))
         elif m := re.fullmatch(r"/api/solves/([\w.-]+)", path):
             self._json(app.solve_detail(m[1]))
+        elif path == "/api/analytics":
+            self._json(app.analytics((query.get("session") or [None])[0]))
         elif path == "/api/cube":
             self._json(self.server.cube)
         elif path == "/api/voice":

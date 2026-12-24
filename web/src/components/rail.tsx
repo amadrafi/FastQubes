@@ -1,7 +1,7 @@
 // The left side: sessions, statistics, the solves and the healing queue.
 
 import { memo, useEffect, useRef } from 'react';
-import { deleteSession, deleteSolve, newSession, openSolve, renameSession, setPenalty, switchSession } from '../actions';
+import { deleteSession, deleteSolve, newSession, openAnalytics, openSolve, renameSession, setPenalty, switchSession } from '../actions';
 import { ROW_STEP } from '../clock';
 import { fmt, fmtResult, HEAL_STATES, passOf, pct, place, queueInfo, type QueueInfo, roughly, startsIn, STEP_LABEL } from '../format';
 import { session, sessionId, set, useStore } from '../store';
@@ -31,6 +31,7 @@ export function Rail() {
         {menu && <SessionsMenu back={() => button.current?.focus()} />}
       </div>
       <Statistics />
+      <AnalyticsLink />
       <Solves />
       <QueueNote />
     </aside>
@@ -121,6 +122,17 @@ function Statistics() {
         <span><b>{st.count ?? count}</b> solves</span>
       </div>
     </section>
+  );
+}
+
+function AnalyticsLink() {
+  const here = useStore((s) => s.route.view === 'analytics');
+  return (
+    <div className="rail-nav">
+      <button className={`rail-link ${here ? 'on' : ''}`} aria-current={here ? 'page' : undefined} onClick={openAnalytics}>
+        <Icon name="chart" />Analytics<kbd>A</kbd>
+      </button>
+    </div>
   );
 }
 

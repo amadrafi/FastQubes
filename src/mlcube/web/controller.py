@@ -187,6 +187,7 @@ class TimerApp:
         self._jpeg: tuple[int, bytes] | None = None
         self._seq = 0
         self._summaries: dict[str, tuple] = {}  # id -> (file key, summary without "healing")
+        self._breakdowns: dict[str, tuple] = {}  # id -> (file key, analytics.breakdown)
 
         # The analysis thread's own (under ``_work``).
         self.facing = None
@@ -794,8 +795,7 @@ class TimerApp:
 
         path, record = entry.path, entry.record
         sid = path.stem
-        st = path.stat()
-        key = (st.st_mtime_ns, st.st_size)
+        key = self._file_key(path)
         cached = self._summaries.get(sid)
         if cached is None or cached[0] != key:
             best = record.best_moves
@@ -823,6 +823,61 @@ class TimerApp:
         waiting = self.queue.state(sid) if self.queue is not None else None
         status = waiting or cached[1]["status"]
         return {**cached[1], "status": status, "healing": status in WAITING}
+
+    def analytics(self, session: str | None = None) -> dict:
+        """A session's timed solves for the analytics page, oldest first, each with its running
+        ao5 and ao12 and what it was made of (``analytics.breakdown``; null without moves that
+        solve the cube), and pictures of the last-layer cases among them."""
+        from mlcube.analytics.breakdown import SKIP, picture
+        from mlcube.analytics.stats import running
+
+        session = session or self._session
+        with self._files:
+            entries = [e for e in self.history.entries(session) if e.record.time is not None]
+            summaries = [self._summary(e) for e in entries]
+            keys = [self._file_key(e.path) for e in entries]
+        entries.reverse()
+        summaries.reverse()
+        keys.reverse()
+        results = [e.record.result for e in entries]
+        averages = {n: running(results, n) for n in (5, 12)}
+        solves, cases = [], {"oll": {}, "pll": {}}
+        for i, (entry, summary, key) in enumerate(zip(entries, summaries, keys, strict=True)):
+            parts = self._breakdown(entry, key) if summary["solved"] else None
+            for kind, seen in cases.items():
+                name = parts and parts[kind]
+                if name and name != SKIP and name not in seen:
+                    seen[name] = picture(kind, name)
+            solves.append(
+                {
+                    **{k: summary[k] for k in ("id", "when", "time", "penalty", "status")},
+                    "inspection": entry.record.inspection,
+                    "can_heal": self.queue is not None and healable(entry.record),
+                    "ao5": averages[5][i],
+                    "ao12": averages[12][i],
+                    "parts": parts,
+                }
+            )
+        return {"session": session, "solves": solves, "cases": cases}
+
+    @staticmethod
+    def _file_key(path: Path) -> tuple[int, int]:
+        """Changes with the file: what was worked out from it is good for as long as it stays."""
+        st = path.stat()
+        return st.st_mtime_ns, st.st_size
+
+    def _breakdown(self, entry: Entry, key: tuple) -> dict | None:
+        """``analytics.breakdown`` of a solve, worked out once for each version of its record."""
+        from mlcube.analytics.breakdown import breakdown
+        from mlcube.ui.replay import outcome
+
+        sid = entry.path.stem
+        cached = self._breakdowns.get(sid)
+        if cached is None or cached[0] != key:
+            record = entry.record
+            held = outcome(record, record.best_moves).start  # the hold found, if none is recorded
+            self._breakdowns[sid] = cached = (key, breakdown(record, held))
+        return cached[1]
 
     def solve_detail(self, sid: str) -> dict:
         from mlcube.analytics.cfop import stages
@@ -921,6 +976,7 @@ class TimerApp:
         self._forget(path)
         with self._lock:
             self._summaries.pop(sid, None)
+            self._breakdowns.pop(sid, None)
             if self.last_solve == sid:
                 self.last_solve = None
             self.solves_version += 1

@@ -148,6 +148,7 @@ All JSON. Solve ids are the record file's stem (`solve_20261219_160501`).
 | `POST /api/solves/<id>` | `{"penalty": "" / "+2" / "DNF"}` |
 | `POST /api/solves/<id>/heal` | `{"action": "start"}` (default; the solve page's Heal, Retry, Heal again) or `{"action": "stop"}` (Stop, Cancel) -> detail; 400 when it cannot be healed or healing is off |
 | `DELETE /api/solves/<id>` | delete record, trace, video and its place in the healing queue (a healing under way is ended) |
+| `GET /api/analytics?session=<id>` | the analytics page's solves (below) |
 | `GET /api/cube` | the cube model for the page's 3D cube (below) |
 | `GET /api/voice` | `{"ready": true, "voice": name, "clips": {"8": url, "12": url}}`, or `{"ready": false}` (with `making` or `error`): the spoken alerts |
 | `GET /api/cameras` | `{"cameras": [name], "name": the open one or null}`; empty for a clip |
@@ -263,6 +264,20 @@ over that whole span. Skips and pairs solved together are stages with 0 moves (`
 `tps` null). The final AUF is PLL's. Cross colour is found, not assumed. Absent (null) when the
 moves do not reach solved.
 
+Analytics (`GET /api/analytics`): `{"session", "solves": [...], "cases": {"oll": {"21": picture},
+"pll": {"T": picture}}}`: the session's timed solves, oldest first, `{"id", "when", "time",
+"penalty", "status", "inspection", "can_heal", "ao5", "ao12", "parts"}`; `ao5` and `ao12` are the
+averages ending at that solve (null, seconds or `"DNF"`). `parts` (`analytics/breakdown.py`) is
+what the solve was made of, null when its moves do not reach solved: `{"stages": [{"start", "end",
+"look", "moves"}] (seven, Cross to PLL), "pauses": [[start, end]], "oll", "pll", "cross_best",
+"rotations"}`, seconds from the timer start. `look` is the stage's recognition, null for a stage
+without moves. A pause is over 0.3 s of the solve with no turn under way, whatever order healing
+left the moves in. `oll` ("1" to "57") and `pll` ("Aa" to "Z") are the cases, read off the cube at
+the end of F2L and of OLL, `"skip"` when there was none; `cross_best` is the fewest face turns the
+cross needed. A picture is the case from above, letters for colours: `{"U": 9, "B", "L", "R", "F":
+3 each}`, `.` where OLL does not care. The server sends single solves; the page averages the ones
+picked (`web/src/analytics.ts`): last 12, 25, 50 ... or all.
+
 Cube model (`GET /api/cube`): `{"faces": "URFDLB", "colours": {"U": "#ffffff", ...},
 "positions": [[x, y, z] x 54], "normals": [[x, y, z] x 54], "moves": {"R": {"axis": [1, 0, 0],
 "layers": [1], "perm": [54 ints]}, ...}}` for every base in `state/cube.py` `_MOVE_AXES`
@@ -274,8 +289,8 @@ z front, piece units). A clockwise quarter turn is -90 degrees about `axis`.
 
 | Part | Files |
 |---|---|
-| Web page | `web/` (React + TypeScript: `src/store.ts` state, `actions.ts` requests, `keys.ts` input, `clock.ts` the timer's text, `solve-model.ts` and `player.ts` the replay, `components/`; `mock/` for `?mock`) |
+| Web page | `web/` (React + TypeScript: `src/store.ts` state, `actions.ts` requests, `keys.ts` input, `clock.ts` the timer's text, `solve-model.ts` and `player.ts` the replay, `analytics.ts` the analytics page's averages, `components/`; `mock/` for `?mock`) |
 | Mac app | `native/app` (window, menu, engine), `packaging/macos/build_app.sh` |
 | Server and timer | `src/mlcube/web/` (`server.py`, `timer.py`, `controller.py`, `recorder.py`, `settings.py`), `scripts/cube_timer.py` |
-| Scrambles, stats, sessions, CFOP stages | `src/mlcube/analytics/scramble.py`, `stats.py`, `cfop.py`, sessions in `analytics/history.py` |
+| Scrambles, stats, sessions, CFOP stages, what solves are made of | `src/mlcube/analytics/scramble.py`, `stats.py`, `cfop.py`, `breakdown.py`, sessions in `analytics/history.py` |
 | Contract, record format, integration, docs | lead |

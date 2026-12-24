@@ -600,6 +600,37 @@ function sessionList() {
   };
 }
 
+// The analytics page's solves: the templates' stages and pauses, with made-up last-layer cases.
+const CASES = {
+  oll: {
+    21: { U: '.D.DDD.D.', B: 'D.D', L: '...', R: '...', F: 'D.D' },
+    26: { U: '.DDDDD.D.', B: '...', L: 'D..', R: '..D', F: 'D..' },
+    33: { U: '..DDDD..D', B: 'DD.', L: '...', R: '...', F: 'DD.' },
+    45: { U: '..DDDD..D', B: '.D.', L: 'D.D', R: '...', F: '.D.' },
+  },
+  pll: {
+    T: { U: 'DDDDDDDDD', B: 'BBL', L: 'RLR', R: 'FRB', F: 'FFL' },
+    Ua: { U: 'DDDDDDDDD', B: 'BBB', L: 'RFR', R: 'LRL', F: 'FLF' },
+    Jb: { U: 'DDDDDDDDD', B: 'LLF', L: 'BBB', R: 'RRL', F: 'RFF' },
+    V: { U: 'DDDDDDDDD', B: 'RFL', L: 'FBB', R: 'FLB', F: 'RRL' },
+  },
+};
+
+function analysed(s, i, list) {
+  const tp = TEMPLATES[s.template];
+  const running = (n) => (i + 1 < n ? null : average(list.slice(i + 1 - n, i + 1).map(result)));
+  const parts = tp.stages && s.status !== null && s.status !== 'failed' && s.penalty !== 'DNF' ? {
+    stages: tp.stages.map((x) => ({ start: x.start, end: x.end, look: x.range[0] < x.range[1] ? x.recognition : null, moves: x.moves })),
+    pauses: (tp.stats.pauses || []).map((x) => [x.start, x.end]),
+    oll: Object.keys(CASES.oll)[i % 4],
+    pll: Object.keys(CASES.pll)[(i * 3) % 4],
+    cross_best: 5 + (i % 3),
+    rotations: tp.moves.filter((x) => 'xyz'.includes(x.move[0])).length,
+  } : null;
+  return { id: s.id, when: s.when, time: s.time, penalty: s.penalty, status: s.status || null, inspection: s.inspection,
+    can_heal: s.penalty !== 'DNF', ao5: running(5), ao12: running(12), parts };
+}
+
 async function handle(method, path, query, body) {
   await new Promise((r) => setTimeout(r, 15 + Math.random() * 25));
   let m;
@@ -660,6 +691,10 @@ async function handle(method, path, query, body) {
     const sid = query.get('session') || current;
     const list = solves.filter((s) => s.session === sid);
     return json({ solves: list.map(summary).reverse(), stats: stats(list) });
+  }
+  if (path === '/api/analytics') {
+    const sid = query.get('session') || current;
+    return json({ session: sid, solves: solves.filter((s) => s.session === sid && s.time !== null).map(analysed), cases: CASES });
   }
   if ((m = /^\/api\/solves\/([^/]+)\/heal$/.exec(path)) && method === 'POST') {
     const s = solves.find((x) => x.id === m[1]);
