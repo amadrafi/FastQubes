@@ -89,6 +89,8 @@ export interface Summary {
   healed: boolean;
   healing: boolean;
   status: HealStatus | null;
+  can_heal?: boolean;
+  heal_stale?: boolean; // healed with other models than the current ones
   video: boolean;
 }
 
@@ -162,9 +164,7 @@ export interface Detail extends Omit<Summary, 'video' | 'moves'> {
   video_offset?: number;
   scramble?: string;
   start_check?: StartCheck | null;
-  can_heal?: boolean;
   heal_why_not?: string | null;
-  heal_stale?: boolean;
 }
 
 /** What a solve was made of (analytics/breakdown.py); seconds from the timer start. */

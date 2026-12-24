@@ -141,7 +141,7 @@ a.btn { text-decoration: none; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Healing progress: a thin bar, and a small ring for the same fraction where a bar has no room. */
+/* Reconstruction progress: a thin bar, and a small ring for the same fraction where a bar has no room. */
 .pbar { position: relative; height: 3px; border-radius: 2px; background: var(--line-strong); overflow: hidden; }
 .pbar > i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); transition: width 0.4s ease-out; }
 .pbar.paused > i { background: var(--faint); }
@@ -309,7 +309,7 @@ a.btn { text-decoration: none; }
 .solve-row > .row-bar { position: absolute; left: 44px; right: 10px; bottom: 2px; height: 2px; pointer-events: none; background: transparent; }
 .solve-row > .row-bar > i { opacity: 0.85; }
 
-/* The healing queue, under the solves: quiet unless something waits. */
+/* The reconstruction queue, under the solves: quiet unless something waits. */
 .queue-note { padding: 6px 8px 10px; border-top: 1px solid var(--line); }
 .queue-btn {
   display: flex;
@@ -341,16 +341,16 @@ a.btn { text-decoration: none; }
   top: 5px;
   right: 6px;
   display: none;
-  gap: 3px;
-  padding-left: 8px;
+  gap: 2px;
+  padding-left: 3px;
   background: var(--hover);
 }
 .solve-row.active .solve-actions { background: #1f2522; } /* --accent-soft over the rail */
 .solve-row:hover .solve-actions, .solve-row:has(:focus-visible) .solve-actions { display: flex; }
 .mini {
   height: 24px;
-  min-width: 30px;
-  padding: 0 6px;
+  min-width: 25px;
+  padding: 0 4px;
   border: 1px solid var(--line-strong);
   border-radius: 5px;
   background: var(--surface);
@@ -364,6 +364,8 @@ a.btn { text-decoration: none; }
 .mini:hover { color: var(--ink); border-color: var(--line-hover); }
 .mini.on { color: var(--warn); border-color: rgba(231, 155, 92, 0.5); }
 .mini.icon:hover { color: var(--bad); }
+.mini.heal.start { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.mini.heal.start:hover { border-color: #82d7bf; background: #82d7bf; }
 
 /* ---- timer view ---------------------------------------------------------------------------- */
 
@@ -611,28 +613,36 @@ body.focus[data-phase="ready"] .cancel-btn { display: inline-flex; }
 .verdict { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; }
 .verdict.ok { color: var(--green); }
 .verdict.bad { color: var(--warn); }
-.heal-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 9px 0 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: 11px;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  align-self: center;
-}
-.heal-badge .spin { width: 10px; height: 10px; }
-.heal-badge-slot { display: contents; }
-.heal-badge.busy { color: var(--ink); font-variant-numeric: tabular-nums; }
-.heal-badge.verified { color: var(--green); border-color: rgba(70, 194, 122, 0.45); background: rgba(70, 194, 122, 0.08); }
-.heal-badge.unsure { color: var(--warn); border-color: rgba(231, 155, 92, 0.4); }
-.heal-badge.failed { color: var(--bad); border-color: rgba(236, 128, 121, 0.4); }
 .sp-meta { margin-top: 6px; color: var(--muted); font-size: 13px; }
 .sp-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .sp-nav { display: flex; }
+
+/* The reconstruction, first under the head: a call while there is something to do, quiet after. */
+.recon { padding: 14px 16px; }
+.recon-row { display: flex; align-items: center; gap: 14px; }
+.recon-mark { display: inline-flex; flex: none; color: var(--muted); }
+.recon-text { flex: 1; min-width: 0; }
+.recon h2 { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.recon p { margin: 2px 0 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.recon .recon-facts { color: var(--faint); font-size: 12px; }
+.recon .btn { flex: none; }
+.recon.todo, .recon.busy { border-color: rgba(111, 205, 179, 0.45); background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface); }
+.recon.todo .recon-mark, .recon.busy .recon-mark { color: var(--accent); }
+.recon.todo .btn { height: 36px; padding: 0 16px; font-size: 14px; }
+.recon.failed { border-color: rgba(231, 155, 92, 0.45); }
+.recon.failed .recon-mark, .recon.unsure .recon-mark { color: var(--warn); }
+.recon.verified .recon-mark { color: var(--green); }
+.recon.off { padding-block: 10px; }
+.recon.off h2 { font-size: 13.5px; }
+.recon-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 14px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.recon-step { display: flex; align-items: center; gap: 7px; height: 20px; margin-bottom: 6px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.recon-step b { flex: 1; font-weight: 500; }
+.recon-step > i { width: 5px; height: 5px; margin: 0 4px; border-radius: 50%; background: var(--line-hover); }
+.recon-steps .now b, .recon-steps .done b { color: var(--ink); }
+.recon-steps .now .recon-pct { color: var(--accent); }
+.recon-steps .done .icon { color: var(--green); }
+.recon-pct, .recon-detail { font-size: 12px; }
+.recon-detail { display: block; min-height: 18px; margin-top: 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .sp-info {
   display: flex;
@@ -777,36 +787,6 @@ body.focus[data-phase="ready"] .cancel-btn { display: inline-flex; }
 .table tbody tr.now th { color: var(--accent); }
 .table tfoot th, .table tfoot td { border-bottom: 0; font-weight: 600; }
 
-.heal-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 12px; color: var(--muted); font-size: 13px; }
-.heal-note.kept, .heal-note.verified { color: var(--ink); }
-.heal-facts { flex-basis: 100%; color: var(--faint); font-size: 12px; }
-/* Not healed, failed or healed with older models: what it says, and the button that heals it. */
-.heal-ask { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 12px; color: var(--muted); font-size: 13px; }
-.heal-ask.kept, .heal-ask.verified { color: var(--ink); }
-.heal-ask-text { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; gap: 4px 8px; }
-.heal-ask .btn { flex: none; }
-
-/* The solve being healed or waiting: steps, the one under way with its bar. */
-.heal-live { margin: 0 0 14px; padding: 10px 12px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 13px; }
-.heal-live-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--ink); }
-.heal-live-title { flex: 1; min-width: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
-.heal-live-time { flex-basis: 100%; padding-left: 22px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.heal-live.queued .heal-live-head { color: var(--muted); }
-.heal-steps { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 5px 8px; margin: 10px 0 0 1px; }
-.heal-step-mark { display: inline-flex; justify-content: center; }
-.heal-step-mark.done { color: var(--green); }
-.heal-step-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
-.heal-step-dash { color: var(--faint); line-height: 1; }
-.heal-step-name { color: var(--muted); }
-.heal-step-name.now { color: var(--ink); font-weight: 500; }
-.heal-step-name.todo, .heal-step-name.skip { color: var(--faint); }
-.heal-step-detail { grid-column: 2 / -1; min-width: 0; margin: -3px 0 2px; color: var(--faint); font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.heal-step-detail.now { color: var(--muted); }
-.heal-step-pct { color: var(--faint); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
-.heal-step-pct.now { color: var(--accent); }
-.heal-step-bar { grid-column: 2 / -1; margin: -1px 0 1px; }
-.heal-live.paused .heal-step-pct { color: var(--faint); }
-.heal-live-note { margin: 10px 0 0; color: var(--faint); font-size: 12px; }
 .kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 7px 12px; margin: 0; font-size: 13px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
@@ -1015,7 +995,7 @@ kbd {
   font-size: 12.5px;
 }
 
-/* ---- the first screen: which solves to heal ------------------------------------------------- */
+/* ---- the first screen: which solves to reconstruct ------------------------------------------------- */
 
 .welcome { display: flex; height: 100vh; padding: 48px 32px; overflow: auto; font-size: 15px; line-height: 1.5; }
 .welcome:focus-visible { outline: none; } /* focused only so that Tab starts inside it */

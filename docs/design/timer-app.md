@@ -146,7 +146,7 @@ All JSON. Solve ids are the record file's stem (`solve_20261219_160501`).
 | `GET /api/solves?session=<id>` | `{"solves": [summary, ...] newest first, "stats": stats}` |
 | `GET /api/solves/<id>` | detail (below) |
 | `POST /api/solves/<id>` | `{"penalty": "" / "+2" / "DNF"}` |
-| `POST /api/solves/<id>/heal` | `{"action": "start"}` (default; the solve page's Heal, Retry, Heal again) or `{"action": "stop"}` (Stop, Cancel) -> detail; 400 when it cannot be healed or healing is off |
+| `POST /api/solves/<id>/heal` | `{"action": "start"}` (default; the page's Reconstruct, Retry, Reconstruct again) or `{"action": "stop"}` (Stop, Cancel) -> detail; 400 when it cannot be healed or healing is off |
 | `DELETE /api/solves/<id>` | delete record, trace, video and its place in the healing queue (a healing under way is ended) |
 | `GET /api/analytics?session=<id>` | the analytics page's solves (below) |
 | `GET /api/cube` | the cube model for the page's 3D cube (below) |
@@ -187,11 +187,15 @@ there between snapshots and shows the final `timer.result` (`{"time", "penalty"}
 `check.scan`, while scanning: `{"facelets": [54 colour hex or null], "faces": {"U": 3, ...},
 "message": "show the red face"}`.
 
+**People read "Reconstruct" and "reconstruction"; the code, the API and the saved files say heal
+and healing.** They are the same thing. New text on the page, in Settings, in notes the server
+sends and on the landing page uses the first.
+
 Healing (`docs/design/healing-v2.md`): `TimerApp(queue=HealQueue)`; the snapshot has `queue`
 (`HealQueue.snapshot()`, null without healing); each summary has `status` (`queued`, `reading`,
 `healing`, `verified`, `unsure`, `failed`; null: never healed).
 
-A solve is healed when asked for (a heal takes minutes and ~2-3 GB): the solve page's Heal button, Retry after `failed` or `unsure`, Heal again when it was healed with older models (`heal_stale`).
+A solve is healed when asked for (a heal takes minutes and ~2-3 GB): Reconstruct, at the top of the solve page and on a solve in the list under the pointer; Retry after `failed` or `unsure`, Reconstruct again when it was healed with older models (`heal_stale`). `healAction` (`web/src/format.ts`) says which, for both.
 With `heal_mode` `"auto"` each new solve is queued as it is saved, except a DNF; older solves are not.
 Asking queues it, first asked first; `queue.json` keeps what was asked across a restart (a
 version 1 file, filled by the app itself, is not taken). A heal whose video read again does not
@@ -239,7 +243,9 @@ change in them alone sends no `state` event (`server.QUEUE_VOLATILE`); the worke
 
 Solve summary: `{"id", "when" (ISO), "session", "time", "penalty", "moves" (STM, best moves),
 "tps" (STM over the official time),
-"solved" (moves reach solved), "healed" (bool), "healing" (in progress), "video" (bool)}`.
+"solved" (moves reach solved), "healed" (bool), "healing" (in progress), "video" (bool),
+"can_heal" (healing is on and the solve can be healed), "heal_stale" (healed with other models than
+the current ones)}`.
 
 Stats: `{"count", "best", "worst", "mean", "ao5", "ao12", "ao50", "ao100", "best_ao5",
 "best_ao12", "best_ao50", "best_ao100"}`, seconds or `"DNF"` or null. WCA rules: an average of n
@@ -252,9 +258,8 @@ held before the first move), `moves` (best moves: `[{"move", "start", "end"}]` r
 timer start), `read` (moves as read, same form), `changes` (healing's kept / changed / added /
 removed list), `outcome` (`{"solved", "out_of_place"}`), `stages` (below), `stats`
 (`SolveStats`: STM/ETM/HTM/QTM, TPS, pauses), `video` (URL or null), `video_offset` (seconds
-from the video's start to the timer start), `scramble`, `start_check`, `can_heal` (healing is on
-and the solve can be healed), `heal_why_not` (why not, or null), `heal_stale` (healed with other
-models than the current ones).
+from the video's start to the timer start), `scramble`, `start_check`, `heal_why_not` (why it cannot
+be healed, or null).
 
 Stages (`analytics/cfop.py`, from the held start state and the best moves): `[{"name": "Cross" /
 "F2L 1" .. "F2L 4" / "OLL" / "PLL", "start", "end", "moves", "tps", "recognition"}]`, times

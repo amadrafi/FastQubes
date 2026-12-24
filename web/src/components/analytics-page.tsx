@@ -266,7 +266,7 @@ function AverageSolve({ avg, solves }: { avg: Average | null; solves: Analysed[]
         </>
       ) : (
         <p className="an-say">
-          Stages, pauses and recognition need the moves of a whole solve. Healing finds the moves the camera missed.
+          Stages, pauses and recognition need the moves of a whole solve. Reconstructing a solve finds the moves the camera missed.
         </p>
       )}
       <Coverage avg={avg} solves={solves} />
@@ -289,11 +289,11 @@ function Coverage({ avg, solves }: { avg: Average | null; solves: Analysed[] }) 
       <p className="an-note">
         {`From the ${avg?.count ?? 0} of ${solves.length} solves whose moves reach solved.`}
         {avg && ` A pause is over 0.3 s with no turn. ${secs(avg.total.fastest)} is your fastest go at each stage, added up.`}
-        {waiting > 0 && ` ${waiting} in the healing queue.`}
+        {waiting > 0 && ` ${waiting} in the reconstruction queue.`}
       </p>
       {ids.length > 0 && (
         <button className="btn" disabled={asking} title="About 2 minutes a solve, on this Mac" onClick={() => void heal()}>
-          {ids.length === 1 ? 'Heal 1 solve' : `Heal ${ids.length} solves`}
+          {ids.length === 1 ? 'Reconstruct 1 solve' : `Reconstruct ${ids.length} solves`}
         </button>
       )}
     </div>

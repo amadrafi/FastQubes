@@ -25,6 +25,8 @@ const PATHS: Record<string, string> = {
   verified: '<circle cx="8" cy="8" r="6.2"/><path d="M5.2 8.3 7.1 10.2 10.9 5.9"/>',
   unsure: '<circle cx="8" cy="8" r="6.2" stroke-dasharray="2.1 2.1"/><path d="M5.2 8.3 7.1 10.2 10.9 5.9"/>',
   chart: '<path d="M2 13.5h12M4 11V7.5M8 11V3M12 11V5.5"/>',
+  cube: '<path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M2.5 5 8 8.2 13.5 5M8 8.2v6"/>',
+  retry: '<path d="M12.9 9.2A5.2 5.2 0 1 1 12.4 5"/><path d="M12.8 2v3.3H9.5"/>',
   clock: '<circle cx="8" cy="8" r="5.8"/><path d="M8 5v3.3l2.1 1.3"/>',
   x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
   plus: '<path d="M8 3.5v9M3.5 8h9"/>',

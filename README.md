@@ -26,12 +26,12 @@ A csTimer-style timer: WCA random-state scrambles, hold space to start, any key 
 15 s inspection with WCA penalties, sessions, +2 / DNF, best and ao5 / ao12 / ao50 / ao100. The
 camera checks the scramble and records every solve. Click a solve to see its video next to a 3D cube,
 the moves, and the time of each CFOP stage. Analytics (key A) shows where your average solve goes: turning
-and pausing by stage, recognition, your slowest OLL and PLL cases. Heal corrects the moves with the colours the camera saw
+and pausing by stage, recognition, your slowest OLL and PLL cases. Reconstruct corrects the moves with the colours the camera saw
 (about 2 minutes a solve on average; Retry after a failed or unsure one, Stop to end it): every new
 solve or only the ones you pick, all on your Mac. Keys: `?`.
 
 **It still gets moves wrong.** On fast practice drills it reads 79% of moves right, and 91% after
-healing. Those tests used one desk and one cube, so yours may differ. Solves it is not sure of say so.
+reconstruction. Those tests used one desk and one cube, so yours may differ. Solves it is not sure of say so.
 
 ## Contributing
 
@@ -96,9 +96,9 @@ data/ models/   not in git
 | 0. Foundations | Clip recording, replayable evaluation, ML environment | Done |
 | 1. Learned detection + pose | Find the cube at any size and angle; Core ML models trained on synthetic data | Box detector done; pose net next |
 | 2. Face reconstruction | Free-form scan to a full legal state | Live app working on recorded clips |
-| 3. Turn tracking | Timestamped moves in standard notation, solved detection | 79% of moves right on fast drills as read, 91% after healing with the colours seen; whole solves next |
+| 3. Turn tracking | Timestamped moves in standard notation, solved detection | 79% of moves right on fast drills as read, 91% after reconstruction with the colours seen; whole solves next |
 | 4. CFOP analytics | Cross / F2L / OLL / PLL split with times, TPS and pauses | TPS, move counts, pauses, CFOP stages done; timer with scrambles, inspection, sessions, averages |
-| 5. Replay viewer | Rewatch a solve on a digital cube with a stage timeline | In the timer: video, animated cube, moves as read vs healed, CFOP stages |
+| 5. Replay viewer | Rewatch a solve on a digital cube with a stage timeline | In the timer: video, animated cube, moves as read vs reconstructed, CFOP stages |
 | 6. Native app | A Mac app of its own, models on the Neural Engine | Window, engine and installer done |
 
 A classical (no-ML) detector and guided scan exist as the baseline ([`docs/CLASSICAL.md`](docs/CLASSICAL.md)).
