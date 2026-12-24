@@ -14,8 +14,8 @@ For each release, with `0.2.0` as the example:
 2. `python scripts/package_models.py --version 2` makes `dist/fastqubes-models-2.zip`. The models
    are not in git, so the release carries them. Changed models get a new number.
 3. `gh release create v0.2.0 dist/fastqubes-models-2.zip --title "FastQubes 0.2.0"`
-4. `gh workflow run release.yml -f version=0.2.0 -f models=2` builds the app on a clean Mac, installs
-   and tests it (`.github/workflows/release.yml`), and attaches it and `fastqubes.rb`.
+4. `gh workflow run release.yml -f version=0.2.0 -f models=2` builds the app on a clean Mac
+   (`.github/workflows/release.yml`) and attaches it and `fastqubes.rb`. It does not install it.
 5. Copy that `fastqubes.rb` to `Casks/fastqubes.rb` in `homebrew-tap`, commit, push.
 
 At first it was a formula. People who have that one are told by `brew update` what to run

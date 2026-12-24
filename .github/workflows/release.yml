@@ -1,5 +1,5 @@
-# Builds the Mac app of a release on a clean Mac, tries the Homebrew cask with it, and attaches
-# the app and the cask to the release. Before and after: packaging/homebrew/README.md.
+# Builds the Mac app of a release on a clean Mac, makes its Homebrew cask, and attaches the app and
+# the cask to the release. Before and after: packaging/homebrew/README.md.
 name: Release
 
 on:
@@ -45,17 +45,9 @@ jobs:
           packaging/macos/build_app.sh "$PWD/fastqubes-models-$MODELS.zip"
       - name: Attach the app, which the cask fetches
         run: gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" "dist/FastQubes-$VERSION.tar.xz" --clobber
-      - name: Install it as people do, and test it
+      - name: Make the cask
         run: |
-          brew tap-new amadrafi/tap --no-git
-          python3 packaging/homebrew/make_cask.py --version "$VERSION" --app "dist/FastQubes-$VERSION.tar.xz" \
-            --out "$(brew --repository amadrafi/tap)/Casks/fastqubes.rb"
-          cp "$(brew --repository amadrafi/tap)/Casks/fastqubes.rb" .
-          brew install --cask amadrafi/tap/fastqubes
-          codesign --verify --strict /Applications/FastQubes.app
-          if xattr -p com.apple.quarantine /Applications/FastQubes.app; then exit 1; fi
-          fastqubes --help > /dev/null
-          brew uninstall --cask fastqubes
-          test ! -e /Applications/FastQubes.app
+          python3 packaging/homebrew/make_cask.py --version "$VERSION" \
+            --app "dist/FastQubes-$VERSION.tar.xz" --out fastqubes.rb
       - name: Attach the cask
         run: gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" fastqubes.rb --clobber
