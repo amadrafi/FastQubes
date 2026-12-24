@@ -1,5 +1,8 @@
 # Builds the Mac app of a release on a clean Mac, tries the Homebrew cask with it, and attaches
 # the app and the cask to the release. Before and after: packaging/homebrew/README.md.
+#
+# With the Apple secrets (packaging/macos/SIGNING.md) the app is signed and notarized; without them it
+# is released unsigned, and the cask takes macOS's mark off it.
 name: Release
 
 on:
@@ -12,6 +15,10 @@ on:
         description: Version of the models zip attached to the release
         required: true
         default: "2"
+      trial:
+        description: Only try it, with the code of the chosen branch; attaches nothing
+        type: boolean
+        default: false
 
 permissions:
   contents: write # attaches files to the release
@@ -19,11 +26,13 @@ permissions:
 jobs:
   app:
     runs-on: macos-15 # the oldest macOS the app runs on: what is built here works on newer ones
-    timeout-minutes: 60
+    timeout-minutes: 180 # Apple can take its time to notarize
+    environment: release # may hold the Apple secrets, for the main branch only
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
       MODELS: ${{ inputs.models }}
+      TRIAL: ${{ inputs.trial }}
       RUSTUP_TOOLCHAIN: "1.93.0" # the one the app was tested with
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ANALYTICS: "1"
@@ -32,9 +41,28 @@ jobs:
       - name: Check the versions
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$MODELS" =~ ^[0-9]+$ ]]
+      - name: Are the Apple secrets there?
+        id: apple
+        env: # only whether they are there, not what they are
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          KEY: ${{ secrets.APPLE_NOTARY_KEY != '' }}
+          KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID != '' }}
+          ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID != '' }}
+        run: |
+          case "$CERTIFICATE $PASSWORD $KEY $KEY_ID $ISSUER_ID" in
+            "true true true true true") signed=true ;;
+            "false false false false false")
+              signed=false
+              echo "::notice::No Apple secrets: this app is not signed or notarized" ;;
+            *)
+              echo "::error::Only some Apple secrets are set (certificate $CERTIFICATE, its password $PASSWORD, notary key $KEY, key ID $KEY_ID, issuer ID $ISSUER_ID): see packaging/macos/SIGNING.md"
+              exit 1 ;;
+          esac
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
         with:
-          ref: v${{ inputs.version }}
+          ref: ${{ inputs.trial && github.sha || format('v{0}', inputs.version) }}
           persist-credentials: false
       - name: Build the app
         run: |
@@ -43,23 +71,91 @@ jobs:
           brew install uv
           gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "fastqubes-models-$MODELS.zip"
           packaging/macos/build_app.sh "$PWD/fastqubes-models-$MODELS.zip"
+      # Apart from the build, so that no package's build script sees the secrets.
+      - name: Sign and notarize it
+        if: steps.apple.outputs.signed == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          own=$(mktemp -d)
+          keychain=$own/signing.keychain-db
+          trap 'security delete-keychain "$keychain" || true; rm -rf "$own"' EXIT
+          base64 --decode <<< "$CERTIFICATE" > "$own/certificate.p12"
+          printf '%s\n' "$KEY" > "$own/notary.p8"
+          password=$(openssl rand -hex 20)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 14400 "$keychain" # stays open longer than this job
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$own/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -f pkcs12 -T /usr/bin/codesign
+          # Whoever exports the certificate alone leaves out the one Apple signed it with.
+          curl -fsSL --retry 3 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$own/ca.cer"
+          security import "$own/ca.cer" -k "$keychain" || true # it was in the .p12
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          unset CERTIFICATE CERTIFICATE_PASSWORD KEY
+          NOTARY_KEY=$own/notary.p8 packaging/macos/sign_app.sh
+      - name: Rehearse the signing
+        if: inputs.trial && steps.apple.outputs.signed != 'true'
+        run: packaging/macos/sign_app.sh --rehearse
+      - name: Keep the tried app, to open it on a Mac with a camera
+        if: ${{ inputs.trial }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/FastQubes-${{ inputs.version }}.tar.xz
+          archive: false
+          retention-days: 7
       # The cask fetches the first. The site links to the second: always this name, and only the app
       # in it, so that Finder unpacks it to the app itself and not to a folder.
       - name: Attach the app
+        if: ${{ !inputs.trial }}
         run: |
           tar -C dist --options xz:threads=0 -cJf dist/FastQubes.tar.xz FastQubes.app
           gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" "dist/FastQubes-$VERSION.tar.xz" dist/FastQubes.tar.xz --clobber
       - name: Install it as people do, and test it
+        env:
+          SIGNED: ${{ steps.apple.outputs.signed }}
         run: |
           brew tap-new amadrafi/tap --no-git
+          cask="$(brew --repository amadrafi/tap)/Casks/fastqubes.rb"
+          flags=()
+          if [ "$SIGNED" = true ]; then flags=(--notarized); fi
           python3 packaging/homebrew/make_cask.py --version "$VERSION" --app "dist/FastQubes-$VERSION.tar.xz" \
-            --out "$(brew --repository amadrafi/tap)/Casks/fastqubes.rb"
-          cp "$(brew --repository amadrafi/tap)/Casks/fastqubes.rb" .
+            --out "$cask" ${flags[@]+"${flags[@]}"}
+          cp "$cask" .
+          if [ "$TRIAL" = true ]; then # it is not on the release
+            sed -i '' "s|^  url .*|  url \"file://$PWD/dist/FastQubes-$VERSION.tar.xz\"|" "$cask"
+          fi
           brew install --cask amadrafi/tap/fastqubes
-          codesign --verify --strict /Applications/FastQubes.app
-          if xattr -p com.apple.quarantine /Applications/FastQubes.app; then exit 1; fi
+          app=/Applications/FastQubes.app
+          codesign --verify --deep --strict "$app"
+          if [ "$SIGNED" = true ]; then
+            xattr -p com.apple.quarantine "$app" # still marked, and macOS opens it all the same:
+            spctl --assess --type execute -vv "$app"
+            xcrun stapler validate "$app"
+            xattr -dr com.apple.quarantine "$app" # for the test below: nobody is here to click Open
+          elif xattr -p com.apple.quarantine "$app"; then
+            exit 1
+          fi
           fastqubes --help > /dev/null
+          if [ "$SIGNED" = true ] || [ "$TRIAL" = true ]; then
+            # The app itself: its window's program starts the engine, which loads the models.
+            log=~/Library/Logs/FastQubes/engine.log
+            open "$app"
+            for _ in $(seq 90); do
+              if grep -q '^page ' "$log" 2> /dev/null; then break; fi
+              sleep 2
+            done
+            cat "$log"
+            grep -q '^page ' "$log"
+            pkill -x FastQubes
+            sleep 10
+          fi
           brew uninstall --cask fastqubes
-          test ! -e /Applications/FastQubes.app
+          test ! -e "$app"
       - name: Attach the cask
+        if: ${{ !inputs.trial }}
         run: gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" fastqubes.rb --clobber
