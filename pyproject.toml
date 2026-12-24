@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mlcube"
-version = "0.3.0"
+version = "0.3.1"
 description = "Real-time Rubik's cube detection, state reconstruction and turn recognition for speedcubing analytics."
 readme = "README.md"
 license = "AGPL-3.0-only"
