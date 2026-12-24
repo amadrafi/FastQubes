@@ -34,6 +34,7 @@ export interface Settings {
   camera: string | null;
   view: string;
   video_gb: number;
+  heal_mode: 'manual' | 'auto' | null; // null: not asked yet, as manual
 }
 
 /** The solves' folder and the space its files take (`GET /api/storage`). */

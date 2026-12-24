@@ -2,7 +2,8 @@
 // Python server. Timer rules as in docs/design/timer-app.md; solves are real recorded solves
 // (solves.json here, made from runs/solves) with made-up times, sessions and penalties.
 // ?mock&video=<url> gives the newest solve that video, to try the video sync. ?mock&old sends the
-// healing queue as servers before progress did (no `progress`, no `queued`).
+// healing queue as servers before progress did (no `progress`, no `queued`). ?mock&welcome has not
+// been told how to heal, as an app opened for the first time.
 
 import { CubeModel } from '../cube3d';
 import CUBE from './cube.json';
@@ -122,7 +123,7 @@ function addSolve(session, when, opts) {
   const newest = solves.filter((s) => s.session === 's1').pop();
   if (VIDEO) newest.video = VIDEO;
   // Healing states: most verified, some unsure, a failed one, one healed with older models, one
-  // asked for (healing runs only when asked), the newest never healed.
+  // asked for (healing runs only when asked, or for every new solve), the newest never healed.
   solves.forEach((s, i) => {
     const tp = TEMPLATES[s.template];
     if (s.penalty === 'DNF') s.status = null;
@@ -310,7 +311,7 @@ function stats(list) {
 
 // ---- the timer ------------------------------------------------------------------------------
 
-const settings = { inspection: false, hold_time: 0.3, start_mode: 'scramble', solve_display: 'camera', camera: null, view: 'overhead', video_gb: 5 };
+const settings = { inspection: false, hold_time: 0.3, start_mode: 'scramble', solve_display: 'camera', camera: null, view: 'overhead', video_gb: 5, heal_mode: params.has('welcome') ? null : 'manual' };
 let phase = 'idle';
 let back = 'idle'; // where a released hold goes back to
 let holdAt = null, inspAt = null, runAt = null, pressedIdle = false;
@@ -464,6 +465,7 @@ function stop(t) {
     start_check: { mode: check.mode, status: check.status === 'ok' ? 'ok' : 'unchecked', note: check.note },
   });
   lastSolve = s.id;
+  if (settings.heal_mode === 'auto' && inspPenalty !== 'DNF') Object.assign(s, { status: 'queued', before: null, asked: Date.now() });
   emitSolves();
   runQueue();
   nextScramble();

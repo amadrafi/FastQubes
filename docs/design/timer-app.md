@@ -115,9 +115,12 @@ from inspection keeps `solved`.
 
 Settings (`settings.json`, defaults): `{"inspection": false, "hold_time": 0.3,
 "start_mode": "scramble", "solve_display": "camera", "camera": null, "view": "overhead",
-"video_gb": 0}`. `camera` is a name (null: the first one); `camera` and `view` cannot be changed
-during a solve. `video_gb`: the oldest videos are deleted above it (0: all are kept; a newly
-installed app starts with 5). `live.camera_error` in the snapshot says why there is no picture.
+"video_gb": 0, "heal_mode": null}`. `camera` is a name (null: the first one); `camera` and `view`
+cannot be changed during a solve. `video_gb`: the oldest videos are deleted above it (0: all are kept; a newly
+installed app starts with 5). `heal_mode`: `"auto"` queues every new solve for healing, `"manual"` only
+what the person asks for; null: not asked yet, which works as manual, and the page shows its welcome
+screen (`web/src/components/welcome.tsx`) in place of the app until its Continue has saved a choice.
+`live.camera_error` in the snapshot says why there is no picture.
 
 ## HTTP API
 
@@ -187,8 +190,8 @@ Healing (`docs/design/healing-v2.md`): `TimerApp(queue=HealQueue)`; the snapshot
 (`HealQueue.snapshot()`, null without healing); each summary has `status` (`queued`, `reading`,
 `healing`, `verified`, `unsure`, `failed`; null: never healed).
 
-A solve is healed only when asked for (a heal takes minutes and ~2-3 GB): the solve page's Heal
-button, Retry after `failed` or `unsure`, Heal again when it was healed with older models (`heal_stale`).
+A solve is healed when asked for (a heal takes minutes and ~2-3 GB): the solve page's Heal button, Retry after `failed` or `unsure`, Heal again when it was healed with older models (`heal_stale`).
+With `heal_mode` `"auto"` each new solve is queued as it is saved, except a DNF; older solves are not.
 Asking queues it, first asked first; `queue.json` keeps what was asked across a restart (a
 version 1 file, filled by the app itself, is not taken). A heal whose video read again does not
 reach solved is healed again from the live reading (the bar starts again, "· from the live

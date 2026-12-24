@@ -1,23 +1,27 @@
 import { useLayoutEffect } from 'react';
-import { inFocus, phaseOf, useStore } from '../store';
+import { inFocus, phaseOf, toAsk, useStore } from '../store';
 import { Dialogs, Toasts } from './dialogs';
 import { Rail } from './rail';
 import { SolvePage } from './solve-page';
 import { TimerView } from './timer-view';
+import { Welcome } from './welcome';
 
 export function App() {
   const route = useStore((s) => s.route);
   const cube = useStore((s) => s.cube);
   const lost = useStore((s) => s.lost);
+  const ask = useStore(toAsk);
   useBody();
   return (
     <>
-      <div id="app">
-        <Rail />
-        <main className="main">
-          {route.view === 'timer' ? <TimerView /> : cube && <SolvePage key={route.id} id={route.id!} />}
-        </main>
-      </div>
+      {ask ? <Welcome /> : (
+        <div id="app">
+          <Rail />
+          <main className="main">
+            {route.view === 'timer' ? <TimerView /> : cube && <SolvePage key={route.id} id={route.id!} />}
+          </main>
+        </div>
+      )}
       {lost && <div className="conn">Reconnecting to the timer…</div>}
       <Dialogs />
       <Toasts />

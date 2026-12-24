@@ -71,6 +71,10 @@ export const sessionId = (s: State) => s.snap?.session || s.currentSession;
 export const session = (s: State) => s.sessions.find((x) => x.id === sessionId(s)) || null;
 export const isIdle = (s: State) => ['idle', 'stopped'].includes(phaseOf(s));
 
+/** Not told yet whether new solves are healed: the welcome screen asks (components/welcome.tsx).
+ * Not without healing, nor of a server without the setting. */
+export const toAsk = (s: State) => !!s.snap?.queue && s.snap.settings?.heal_mode === null;
+
 /** An attempt is under way: the page shows the timer alone. */
 export function inFocus(s: State): boolean {
   const p = phaseOf(s);

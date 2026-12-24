@@ -21,6 +21,7 @@ const VIDEO_GB: Options<number> = [
 ];
 const DEFAULTS: Settings = {
   inspection: false, hold_time: 0.3, start_mode: 'scramble', solve_display: 'camera', camera: null, view: 'overhead', video_gb: 0,
+  heal_mode: null,
 };
 
 /** Shows a choice at once; when saving it fails, it goes back to what is set. */
@@ -69,6 +70,28 @@ function Choice<K extends 'start_mode' | 'solve_display'>({ label, about, name, 
   );
 }
 
+const HEAL_MODES: Options<'manual' | 'auto'> = [['manual', 'Manual'], ['auto', 'Automatic']];
+const HEALS = {
+  manual: 'You press Heal on the solves you want healed.',
+  auto: 'Each new solve joins the healing queue when you finish it.',
+};
+
+function HealMode({ start }: { start: 'manual' | 'auto' }) {
+  const [mode, pick] = useSaved(start, (heal_mode) => saveSettings({ heal_mode }));
+  return (
+    <div className="set-block">
+      <div className="set-label">Healing</div>
+      <div className="set-desc">Reads a solve’s video again and tries to find the exact moves from scramble to solved.</div>
+      <Segmented label="Healing" className="wide" options={HEAL_MODES} value={mode} onPick={pick} />
+      <div className="set-now" aria-live="polite">{HEALS[mode]}</div>
+      <div className="set-desc">
+        It all runs on this Mac: nothing is sent to a server. A solve takes about 2 minutes on average, and healing
+        pauses while you’re solving.
+      </div>
+    </div>
+  );
+}
+
 /** "1.7 GB, of which 1.6 GB is videos." */
 function spaceText(storage: SolveStorage | null): string {
   if (!storage) return 'The space used could not be measured.';
@@ -102,6 +125,7 @@ function SettingsDialog({ st, cameras, storage, close }: {
           <span className="range-value">{hold.toFixed(2)} s</span>
         </div>
       </Row>
+      {get().snap?.queue && <HealMode start={st.heal_mode ?? 'manual'} />}
       <Choice name="start_mode" label="Start state" about="Where each solve’s starting cube comes from." start={st.start_mode}
         options={[['scramble', 'Scramble, checked by camera'], ['scan', 'Scan each solve']]} />
       <Choice name="solve_display" label="During a solve" about="What the screen shows while the timer runs." start={st.solve_display}

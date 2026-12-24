@@ -6,7 +6,7 @@ import { closeTopModal, modalOpen } from './components/dialogs';
 import { openSettings } from './components/settings';
 import { openShortcuts } from './components/shortcuts';
 import type { Player } from './player';
-import { get, inFocus, isIdle, neighbours, phaseOf, set } from './store';
+import { get, inFocus, isIdle, neighbours, phaseOf, set, toAsk } from './store';
 import type { Penalty } from './types';
 import { wakeAudio } from './voice';
 
@@ -36,7 +36,7 @@ function solveKeys(e: KeyboardEvent, id: string | null | undefined): boolean {
 
 function onKeyDown(e: KeyboardEvent) {
   wakeAudio();
-  if (isTyping(e.target)) return;
+  if (isTyping(e.target) || toAsk(get())) return; // the welcome screen's choices take their own keys
   if (modalOpen()) {
     // Dialogs handle their own keys; this catches Escape when focus has left the dialog.
     if (e.key === 'Escape') closeTopModal();
@@ -110,7 +110,7 @@ function onKeyUp(e: KeyboardEvent) {
     e.preventDefault();
     return;
   }
-  if (e.code !== 'Space' || get().route.view !== 'timer' || modalOpen() || isTyping(e.target)) return;
+  if (e.code !== 'Space' || toAsk(get()) || get().route.view !== 'timer' || modalOpen() || isTyping(e.target)) return;
   e.preventDefault();
   if (isPressed()) send('release');
 }
@@ -119,6 +119,7 @@ let pointer: number | null = null;
 
 function onPointerDown(e: PointerEvent) {
   wakeAudio();
+  if (toAsk(get())) return;
   const at = e.target instanceof Element ? e.target : null;
   if (get().menu && !at?.closest('.menu, .session-btn')) set({ menu: false });
   if (get().route.view !== 'timer' || modalOpen() || e.button !== 0) return;
@@ -144,7 +145,7 @@ export function listen() {
   window.addEventListener('blur', onBlur);
   window.addEventListener('hashchange', route);
   // From the Mac app's menu (native/app/src/main.rs).
-  window.addEventListener('fastqubes:settings', () => void openSettings());
-  window.addEventListener('fastqubes:shortcuts', () => !modalOpen() && openShortcuts());
+  window.addEventListener('fastqubes:settings', () => !toAsk(get()) && void openSettings());
+  window.addEventListener('fastqubes:shortcuts', () => !toAsk(get()) && !modalOpen() && openShortcuts());
   window.addEventListener('fastqubes:import', (e) => void importSolves((e as CustomEvent<string>).detail));
 }

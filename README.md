@@ -26,7 +26,8 @@ A csTimer-style timer: WCA random-state scrambles, hold space to start, any key 
 15 s inspection with WCA penalties, sessions, +2 / DNF, best and ao5 / ao12 / ao50 / ao100. The
 camera checks the scramble and records every solve. Click a solve to see its video next to a 3D cube,
 the moves, and the time of each CFOP stage. Heal corrects the moves with the colours the camera saw
-(under a minute for most; Retry after a failed or unsure one, Stop to end it). Keys: `?`.
+(about 2 minutes a solve on average; Retry after a failed or unsure one, Stop to end it): every new
+solve or only the ones you pick, all on your Mac. Keys: `?`.
 
 **It still gets moves wrong.** On fast practice drills it reads 79% of moves right, and 91% after
 healing. Those tests used one desk and one cube, so yours may differ. Solves it is not sure of say so.

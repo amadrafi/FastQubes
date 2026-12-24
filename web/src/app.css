@@ -815,6 +815,8 @@ body.focus[data-phase="ready"] .cancel-btn { display: inline-flex; }
 .set-text { flex: 1; }
 .set-label { display: block; font-weight: 500; font-size: 13.5px; }
 .set-desc { margin-top: 2px; text-wrap: pretty; color: var(--muted); font-size: 12.5px; }
+.set-now { margin-top: 10px; font-size: 12.5px; }
+.set-now + .set-desc { margin-top: 4px; }
 .set-block { padding: 14px 0; border-top: 1px solid var(--line); }
 .set-block .seg { margin-top: 10px; }
 .set-block:last-child { padding-bottom: 0; }
@@ -901,6 +903,57 @@ kbd {
   font-size: 12.5px;
 }
 
+/* ---- the first screen: which solves to heal ------------------------------------------------- */
+
+.welcome { display: flex; height: 100vh; padding: 48px 32px; overflow: auto; font-size: 15px; line-height: 1.5; }
+.welcome:focus-visible { outline: none; } /* focused only so that Tab starts inside it */
+.welcome-body { width: 100%; max-width: 760px; margin: auto; } /* centred, and scrolls from its top */
+.welcome h1 { margin: 0; font-size: 36px; font-weight: 600; line-height: 1.15; letter-spacing: -0.025em; text-wrap: balance; }
+.welcome-lead { max-width: 620px; margin: 14px 0 0; color: var(--muted); font-size: 16px; text-wrap: pretty; }
+.welcome-example { margin-top: 32px; padding: 20px 24px 18px; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.welcome-moves {
+  display: grid;
+  grid-template-columns: 96px repeat(14, minmax(0, 1fr));
+  gap: 6px 4px;
+  min-width: 640px;
+  font: 500 17px/40px var(--mono);
+  text-align: center;
+}
+.welcome-moves > span { height: 40px; }
+.welcome-moves .welcome-row { color: var(--muted); font: 400 13px/40px var(--font); text-align: left; }
+.welcome-moves .read { color: var(--muted); }
+.welcome-moves .missed { border: 1px dashed var(--line-hover); border-radius: 6px; }
+.welcome-moves .added { box-shadow: inset 0 -2px 0 var(--accent); }
+.welcome-moves .changed { box-shadow: inset 0 -2px 0 var(--warn); }
+.welcome-key { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 16px 0 0 100px; color: var(--muted); font-size: 12.5px; }
+.welcome-key .added::before, .welcome-key .changed::before { content: ""; display: inline-block; width: 16px; height: 2px; margin-right: 8px; vertical-align: middle; background: var(--accent); }
+.welcome-key .changed::before { background: var(--warn); }
+.welcome h2 { margin: 36px 0 0; font-size: 17px; font-weight: 600; }
+.welcome-picks { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.welcome-pick {
+  display: flex;
+  flex: 1 1 280px;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.welcome-pick input { flex: none; width: 16px; height: 16px; margin: 4px 0 0; accent-color: var(--accent); }
+.welcome-pick b { display: block; margin-bottom: 3px; color: var(--ink); font-size: 16px; font-weight: 600; }
+.welcome-pick:hover { border-color: var(--line-hover); background: var(--surface); }
+.welcome-pick:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.welcome-pick:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.welcome-pick input:focus-visible { outline: none; }
+.welcome-facts { display: grid; gap: 10px; margin: 28px 0 0; padding: 0; color: var(--muted); font-size: 14px; list-style: none; }
+.welcome-facts li { display: flex; gap: 10px; }
+.welcome-facts .icon { margin-top: 3px; }
+.welcome-facts b { color: var(--ink); font-weight: 500; }
+.welcome-go { height: 40px; margin-top: 28px; padding: 0 28px; font-size: 14px; font-weight: 600; }
+
 /* ---- smaller screens ----------------------------------------------------------------------- */
 
 @media (min-width: 1800px) {
@@ -956,6 +1009,8 @@ kbd {
 /* Phone width: one column that scrolls: session bar, timer or solve, then stats and solves. */
 @media (max-width: 720px) {
   html, body { height: auto; overflow: visible; }
+  .welcome { height: auto; min-height: 100dvh; padding: 32px 16px; }
+  .welcome h1 { font-size: 28px; }
   #app { display: flex; flex-direction: column; height: auto; min-height: 100dvh; }
   .rail { display: contents; }
   .rail-top { background: var(--rail); border-bottom: 1px solid var(--line); padding-bottom: 12px; }
