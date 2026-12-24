@@ -1,5 +1,5 @@
-// The cube, the video, the copy button and the dark / light toggle. Everything on the page works
-// without this except those four.
+// The cube, the video, the copy buttons and the dark / light toggle. Everything on the page works
+// without this except those four; heal.js moves the healing section.
 const $ = (id) => document.getElementById(id);
 const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -17,21 +17,24 @@ $('theme').addEventListener('click', () => {
 window.addEventListener('themechange', nameToggle);
 nameToggle();
 
-// ---- the install command ----------------------------------------------------------------------
+// ---- the install commands ---------------------------------------------------------------------
 
-let back;
-$('copy').addEventListener('click', async () => {
-  let said = 'Copied';
-  try {
-    await navigator.clipboard.writeText($('command').textContent);
-  } catch {
-    getSelection().selectAllChildren($('command')); // not allowed: ready for Cmd C
-    said = 'Press \u2318C';
-  }
-  $('copy').textContent = said;
-  clearTimeout(back);
-  back = setTimeout(() => ($('copy').textContent = 'Copy'), 1600);
-});
+for (const button of document.querySelectorAll('.copy')) {
+  const command = button.previousElementSibling;
+  let back;
+  button.addEventListener('click', async () => {
+    let said = 'Copied';
+    try {
+      await navigator.clipboard.writeText(command.textContent);
+    } catch {
+      getSelection().selectAllChildren(command); // not allowed: ready for Cmd C
+      said = 'Press \u2318C';
+    }
+    button.textContent = said;
+    clearTimeout(back);
+    back = setTimeout(() => (button.textContent = 'Copy'), 1600);
+  });
+}
 
 // ---- the cube: a recorded solve, turn by turn at the speed it was done ------------------------
 // STATES[k]: the 27 stickers in sight (top, front, right) after k turns; TIMES[k]: when turn k + 1

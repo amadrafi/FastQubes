@@ -43,8 +43,12 @@ jobs:
           brew install uv
           gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "fastqubes-models-$MODELS.zip"
           packaging/macos/build_app.sh "$PWD/fastqubes-models-$MODELS.zip"
-      - name: Attach the app, which the cask fetches
-        run: gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" "dist/FastQubes-$VERSION.tar.xz" --clobber
+      # The cask fetches the first. The site links to the second: always this name, and only the app
+      # in it, so that Finder unpacks it to the app itself and not to a folder.
+      - name: Attach the app
+        run: |
+          tar -C dist --options xz:threads=0 -cJf dist/FastQubes.tar.xz FastQubes.app
+          gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" "dist/FastQubes-$VERSION.tar.xz" dist/FastQubes.tar.xz --clobber
       - name: Install it as people do, and test it
         run: |
           brew tap-new amadrafi/tap --no-git
