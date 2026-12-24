@@ -1,6 +1,6 @@
 [package]
 name = "fastqubes-heal"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "AGPL-3.0-only"
 description = "The hot loops of healing's search (mlcube.moves.heal), on every performance core"
