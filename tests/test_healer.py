@@ -797,10 +797,17 @@ def test_a_retry_of_an_unsure_solve_keeps_a_verified_healing_else_the_surest(tmp
 
 
 # ------------------------------------------------------------------ pausing a real worker
+def _write_count(path, i):
+    """In one step: a worker stopped in the middle of a plain write leaves an empty file."""
+    part = Path(path).with_suffix(".part")
+    part.write_text(str(i))
+    part.replace(Path(path).with_suffix(".count"))
+
+
 def _count(path, models, note=None):
     """A stage in a real process: counts in a file for about two seconds."""
     for i in range(200):
-        Path(path).with_suffix(".count").write_text(str(i))
+        _write_count(path, i)
         time.sleep(0.01)
     return {"healed": None, "healing": {"status": "failed", "note": "counted"}}
 
@@ -823,7 +830,9 @@ def test_the_worker_is_stopped_while_paused(tmp_path):
         time.sleep(0.4)
         assert counter.read_text() == before  # stopped
         queue.poll()  # not paused any more: it goes on
-        time.sleep(0.3)
+        deadline = time.monotonic() + 30
+        while counter.read_text() == before and time.monotonic() < deadline:
+            time.sleep(0.05)
         assert counter.read_text() != before
         done = _drain(queue, rounds=1000)
         assert done[0][1]["healing"]["note"] == "counted"
@@ -835,7 +844,7 @@ def _slow_then_quick(path, models, note=None):
     """A stage in a real process: a solve with a ``.slow`` file beside it takes a minute."""
     slow = Path(path).with_suffix(".slow").exists()
     for i in range(6000 if slow else 1):
-        Path(path).with_suffix(".count").write_text(str(i))
+        _write_count(path, i)
         time.sleep(0.01)
     return {"healed": None, "healing": {"status": "failed", "note": "counted"}}
 
