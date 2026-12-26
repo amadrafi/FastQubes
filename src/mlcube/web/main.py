@@ -62,7 +62,7 @@ from mlcube.web.server import TimerServer
 from mlcube.web.settings import SettingsStore
 from mlcube.web.voice import Voice
 
-DEFAULT_MODEL = MODELS / "cube_det_v3.mlpackage"
+DEFAULT_MODEL = MODELS / "cube_det_v4.mlpackage"
 DEFAULT_TURN = MODELS / "turn_v6.mlpackage"
 VIDEO_GB = 5  # of videos a newly installed app keeps; a checkout keeps all (they train models)
 MACOS = 15  # the oldest that OpenCV's build runs on

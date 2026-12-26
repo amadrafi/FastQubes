@@ -194,7 +194,7 @@ def run_clip(clip, detector, reader):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clips", type=Path, nargs="*", help="default: every drill clip")
-    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v3.mlpackage"))
+    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v4.mlpackage"))
     parser.add_argument("--sequence-model", type=Path, default=Path("models/seq_v3.pt"))
     parser.add_argument("--features", type=Path, default=Path("data/annotated/seq_v2"))
     parser.add_argument("--default-palette", action="store_true",

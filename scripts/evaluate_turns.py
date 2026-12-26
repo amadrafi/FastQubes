@@ -74,7 +74,7 @@ def labelled_score(clip: Path, detector, model: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v3.mlpackage"))
+    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v4.mlpackage"))
     parser.add_argument("--sequences", type=Path)
     parser.add_argument("--first", type=int, default=0, help="first sequence index to use")
     parser.add_argument("--labelled", type=Path, nargs="*", default=[])

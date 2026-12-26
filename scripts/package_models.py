@@ -17,7 +17,7 @@ from pathlib import Path
 from mlcube.moves.sequence import save_weights
 from mlcube.web.paths import MODELS, REPO
 
-DETECTOR, TURN, SEQUENCE = "cube_det_v3", "turn_v6", "seq_v4"
+DETECTOR, TURN, SEQUENCE = "cube_det_v4", "turn_v6", "seq_v5"
 EPOCH = (2026, 1, 1, 0, 0, 0)  # every file's date in the zip
 
 

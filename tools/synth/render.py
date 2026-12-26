@@ -12,6 +12,11 @@ bounding box. The cube is a stickerless 3x3 built from 26 bevelled pieces; skin-
 capsules stand in for fingers. The cube is rendered on a transparent film and composited
 over a background image, then blurred / noised like webcam footage.
 
+``--tops`` renders what a detector trained on the samples above lost: one face, often plain and
+mostly white or yellow, turned to the camera, with a maker's logo on the white centre and layers
+smeared by a fast turn, at the distance of a solve (docs/findings/plain-tops.html). Without it the
+samples are the same as before, number by number.
+
 Frames: the cube body frame is x = right, y = up, z = front in piece units (corners at
 +-1.5), matching ``mlcube.state.cube``. The camera frame is OpenCV's (x right, y down,
 z forward). ``R`` and ``t`` in the label map body to camera.
@@ -50,6 +55,7 @@ BASE_RGB = {
 }
 MOVES = [f + s for f in "URFDLB" for s in ("", "'", "2")]
 TO_BLENDER = np.diag([1.0, -1.0, -1.0])  # OpenCV camera frame <-> Blender camera frame
+LOGO = 128  # pixels to a side of the logo's image
 
 
 # ---------------------------------------------------------------- scene setup
@@ -104,6 +110,7 @@ class Scene:
         self.skin_mat = _material("skin", (0.8, 0.55, 0.45), 0.55)
 
         self.pieces = self._build_pieces()
+        self.logo, self.logo_image = self._build_logo()
         self.fingers = self._build_fingers()
         self.palm = self._primitive("palm", "sphere")
         self.lights = [self._light(i) for i in range(3)]
@@ -152,6 +159,22 @@ class Scene:
             for i in range(self.MAX_FINGERS)
         ]
 
+    def _build_logo(self):
+        """A see-through square that carries the logo, just above the white centre."""
+        bpy.ops.mesh.primitive_plane_add(size=1.0)
+        obj = bpy.context.object
+        mat = _material("logo", roughness=0.4)
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        image = bpy.data.images.new("logo", LOGO, LOGO, alpha=True)
+        tex = nodes.new("ShaderNodeTexImage")
+        tex.image = image
+        bsdf = nodes["Principled BSDF"]
+        links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+        obj.data.materials.append(mat)
+        obj.hide_render = True
+        return obj, image
+
     def _light(self, i: int):
         data = bpy.data.lights.new(f"sun{i}", "SUN")
         obj = bpy.data.objects.new(f"sun{i}", data)
@@ -163,7 +186,26 @@ class Scene:
         """Pose the scene from ``sample`` and return the RGBA render (uint8, BGRA order)."""
         self.setup(sample)
         root_m = root_matrix(sample["R"], sample["t"])
-        turn = sample["turn"]
+        self.place_pieces(sample, root_m, sample["turn"])
+        self.colour_pieces(sample["state"])
+        self.place_hands(root_m, sample["fingers"], sample["palm"])
+        if not sample.get("sweep"):
+            return self.shoot(path)
+        # A layer turning while the shutter is open: the mean over the angles it passes.
+        # Few samples each, as the mean smooths them (a sample costs a wait for the shadows).
+        samples, total = self.scene.eevee.taa_render_samples, 0.0
+        self.scene.eevee.taa_render_samples = 4
+        for angle in sample["sweep"]:
+            self.place_pieces(sample, root_m, {**sample["turn"], "angle": angle})
+            layer = self.shoot(path).astype(np.float32)
+            layer[..., :3] *= layer[..., 3:] / 255
+            total = total + layer / len(sample["sweep"])
+        self.scene.eevee.taa_render_samples = samples
+        total[..., :3] /= np.maximum(total[..., 3:] / 255, 1e-3)
+        return np.clip(total, 0, 255).round().astype(np.uint8)
+
+    def place_pieces(self, sample: dict, root_m, turn: dict | None) -> None:
+        """The 26 pieces and the logo, one layer turned."""
         for pos, obj, _ in self.pieces:
             obj.hide_render = not sample["has_cube"]
             local = np.diag([sample["piece_scale"]] * 3 + [1.0])
@@ -171,16 +213,29 @@ class Scene:
             if turn and int(np.dot(pos, turn["axis"])) == turn["layer"]:
                 local = _axis_rotation(turn["axis"], turn["angle"]) @ local
             obj.matrix_world = root_m @ Matrix(local.tolist())
-        self.colour_pieces(sample["state"])
-        self.place_hands(root_m, sample["fingers"], sample["palm"])
-        return self.shoot(path)
+        logo = sample.get("logo")
+        self.logo.hide_render = not (logo and sample["has_cube"])
+        if logo:
+            n = np.array([0, 1, 0])  # U, the white centre
+            local = np.eye(4)
+            local[:3, :3] = _align_z(n) * logo["size"]
+            local[:3, 3] = n * (1 + sample["piece_scale"] * PIECE / 2 + 0.006)
+            if turn and int(np.dot(n, turn["axis"])) == turn["layer"]:
+                local = _axis_rotation(turn["axis"], turn["angle"]) @ local
+            self.logo.matrix_world = root_m @ Matrix(local.tolist())
 
     def setup(self, sample: dict) -> None:
         """Everything but the pose: lens, piece shape, colours, skin, lights."""
         self.cam.data.angle = sample["hfov"]
-        for _, obj, _ in self.pieces:
+        for pos, obj, _ in self.pieces:
+            centre = sum(map(abs, pos)) == 1
             obj.modifiers["bevel"].width = sample["bevel"]
-            obj.modifiers["corner"].width = sample["corner"]
+            obj.modifiers["corner"].width = sample["corner"] * (
+                sample.get("round_centre", 1.0) if centre else 1.0
+            )
+        if sample.get("logo"):
+            self.logo_image.pixels.foreach_set(logo_pixels(sample["logo"]).ravel())
+            self.logo_image.update()
         for f, rgb in sample["colours"].items():
             _set_colour(self.face_mats[f], rgb, sample["roughness"])
         _set_colour(self.skin_mat, sample["skin"])
@@ -288,6 +343,20 @@ def near_face_on(rng) -> np.ndarray:
     axis = rng.normal(size=3)
     tilt = _axis_rotation(axis / np.linalg.norm(axis), math.radians(rng.uniform(0, 40)))[:3, :3]
     return tilt @ axes
+
+
+def face_towards(rng, face: str, tilt: float) -> np.ndarray:
+    """``face`` towards the camera, turned at random in the picture and tilted by ``tilt``."""
+    to_camera = _align_z(-face_normal(face)).T  # its normal -> (0, 0, -1): at the camera
+    lean = rng.uniform(0, 2 * math.pi)
+    tilted = _axis_rotation([math.cos(lean), math.sin(lean), 0], tilt)
+    return (tilted @ _axis_rotation([0, 0, 1], rng.uniform(0, 2 * math.pi)))[:3, :3] @ to_camera
+
+
+def face_normal(face: str) -> np.ndarray:
+    n = np.zeros(3)
+    n["RUFLDB".index(face) % 3] = 1 if face in "RUF" else -1
+    return n
 
 
 def project(points_body, R, t, K) -> np.ndarray:
@@ -446,6 +515,106 @@ def random_sample(rng, width: int, height: int) -> dict:
     }  # fmt: skip
 
 
+def _logo(rng) -> dict:
+    colour = [(0.02, 0.12, 0.45), (0.02, 0.02, 0.02), (0.5, 0.03, 0.03), (0.03, 0.25, 0.3)][
+        int(rng.choice(4, p=[0.55, 0.25, 0.1, 0.1]))
+    ]
+    return {
+        "size": float(rng.uniform(0.4, 0.75)),
+        "colour": [float(c * rng.uniform(0.6, 1.5)) for c in colour],
+        "seed": int(rng.integers(1 << 30)),
+    }
+
+
+def logo_pixels(logo: dict) -> np.ndarray:
+    """RGBA image (0..1) of an invented mark: strokes, a ring or polygon, or letters."""
+    rng = np.random.default_rng(logo["seed"])
+    ink = np.zeros((LOGO, LOGO), np.uint8)
+    c, r, w = LOGO // 2, int(LOGO * 0.44), int(rng.integers(5, 13))
+
+    def ngon(n, radius):
+        a = np.arange(n) * 2 * math.pi / n + rng.uniform(0, math.pi)
+        return (c + radius * np.column_stack([np.cos(a), np.sin(a)])).astype(np.int32)
+
+    if rng.random() < 0.25:
+        text = "".join(rng.choice(list("GANMOYUQXSDY356"), int(rng.integers(2, 5))))
+        scale = 3.4 / len(text) * LOGO / 100
+        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, scale, w)
+        at = (c - tw // 2, c + th // 2)
+        cv2.putText(ink, text, at, cv2.FONT_HERSHEY_DUPLEX, scale, 255, w, cv2.LINE_AA)
+    else:
+        if rng.random() < 0.7:
+            cv2.polylines(ink, [ngon(int(rng.choice([3, 4, 6, 24])), r)], True, 255, w, cv2.LINE_AA)
+        for _ in range(int(rng.integers(2, 7))):
+            line = (c + rng.uniform(-0.75, 0.75, (int(rng.integers(2, 5)), 2)) * r).astype(np.int32)
+            cv2.polylines(ink, [line], bool(rng.random() < 0.3), 255, w, cv2.LINE_AA)
+    alpha = ink.astype(np.float32) / 255
+    return np.dstack([np.full_like(alpha, v) for v in logo["colour"]] + [alpha])
+
+
+def top_sample(rng, width: int, height: int) -> dict:
+    """``random_sample`` made over into a cube seen from above late in a solve: see ``--tops``."""
+    s = random_sample(rng, width, height)
+    face = str(rng.choice(list("UDFBRL"), p=[0.44, 0.28, 0.07, 0.07, 0.07, 0.07]))
+    axis = np.abs(face_normal(face)).astype(int).tolist()
+    top = int(face_normal(face) @ axis)
+
+    state, roll = SOLVED, rng.random()
+    if roll < 0.35:  # solved but for the top layer's turn
+        state = apply_move(state, face + str(rng.choice(["", "'", "2"])))
+    elif roll < 0.6:  # some of the top face wrong
+        for m in rng.choice(MOVES, int(rng.integers(1, 5))):
+            state = apply_move(state, str(m))
+    elif roll < 0.7:
+        for m in rng.choice(MOVES, 25):
+            state = apply_move(state, str(m))
+
+    turn = sweep = None
+    roll = rng.random()
+    if roll < 0.55:
+        layer = top
+        if roll > 0.3:
+            axis = np.roll([1, 0, 0], int(rng.integers(3))).tolist()
+            layer = int(rng.choice([-1, 0, 1], p=[0.42, 0.16, 0.42]))
+        angle = float(rng.uniform(-math.pi / 4, math.pi / 4))
+        turn = {"axis": axis, "layer": layer, "angle": angle}
+        if rng.random() < 0.45:
+            half = math.radians(rng.uniform(8, 45))
+            sweep = np.linspace(angle - half, angle + half, 7).tolist()
+
+    K = s["K"]
+    for _ in range(100):
+        R = face_towards(rng, face, math.radians(rng.uniform(0, 42)))
+        size = math.exp(rng.uniform(math.log(0.10), math.log(0.42)))
+        depth = K[0] * 4.2 / (size * height)
+        u, v = rng.uniform(0.03, 0.97) * width, rng.uniform(0.03, 0.97) * height
+        t = np.array([(u - K[2]) * depth / K[0], (v - K[3]) * depth / K[0], depth])
+        turns = [{**turn, "angle": a} for a in sweep] if sweep else [turn]
+        pts = np.vstack([project(piece_vertices(x), R, t, K) for x in turns])
+        full = np.array([*pts.min(0), *pts.max(0)])
+        box = np.clip(full, 0, [width, height, width, height])
+        if np.prod(box[2:] - box[:2]) >= 0.7 * np.prod(full[2:] - full[:2]):
+            break
+
+    colours = s["colours"]
+    if rng.random() < 0.6:  # white plastic in warm light, between white and cream
+        grey, warm = rng.uniform(0.55, 0.95), rng.uniform(0, 0.28)
+        colours = {**colours, "U": [grey, grey * (1 - 0.35 * warm), grey * (1 - warm)]}
+    # Mostly pieces that touch: no seams to see, only the dark gaps round the centre.
+    tight = rng.random() < 0.65
+    scale = rng.uniform(1.026, 1.034) if tight else rng.uniform(1.0, 1.026)
+    bevel = rng.uniform(0.006, 0.02) if tight else rng.uniform(0.012, 0.06)
+    fingers = [f for f in _fingers(rng, R) if (R @ np.array(f[0]))[2] > -1.3 or rng.random() < 0.3]
+    return {
+        **s, "has_cube": True, "R": R, "t": t, "state": state, "turn": turn, "sweep": sweep,
+        "bbox": box.tolist(), "corners": project(CORNERS, R, t, K).tolist(),
+        "bevel": float(bevel), "corner": float(rng.uniform(0.12, 0.28)),
+        "round_centre": float(rng.uniform(1.0, 1.6)), "piece_scale": float(scale),
+        "colours": colours, "fingers": fingers, "palm": _palm(rng, R),
+        "logo": _logo(rng) if rng.random() < 0.75 else None,
+    }  # fmt: skip
+
+
 # ------------------------------------------------------- background + camera look
 def procedural_background(rng, width: int, height: int) -> np.ndarray:
     """Gradient plus random coloured shapes, including cube-like and skin-like colours."""
@@ -522,7 +691,9 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--backgrounds", type=Path, default=Path("data/backgrounds"))
+    parser.add_argument("--tops", action="store_true", help="plain, mostly white tops with a logo")
     args = parser.parse_args()
+    draw = top_sample if args.tops else random_sample
 
     args.out.mkdir(parents=True, exist_ok=True)
     files = sorted(p for p in args.backgrounds.rglob("*") if p.suffix.lower() in {".jpg", ".png"})
@@ -536,7 +707,7 @@ def main() -> None:
 
     for i in range(args.start, args.start + args.n):
         rng = np.random.default_rng([args.seed, i])  # each sample reproducible on its own
-        sample = random_sample(rng, args.width, args.height)
+        sample = draw(rng, args.width, args.height)
         rgba = scene.render(sample, tmp)
         image = composite(rng, rgba, pick_background(rng, files, args.width, args.height))
         name = f"{i:06d}"

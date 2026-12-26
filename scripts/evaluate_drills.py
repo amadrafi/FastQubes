@@ -5,7 +5,8 @@
 
 Uses what the app uses (detector, tracker, ``SequenceReader`` or, without ``--sequence-model``,
 ``AngleReader``) and compares its moves with those the drill asked for. By default on the clips
-that no model was trained on. Accuracy is 1 - edit distance / moves, also by kind of move (how
+that no model was trained on, filmed at 60 fps (name those of ``data/raw/30fps`` to score them).
+Accuracy is 1 - edit distance / moves, also by kind of move (how
 many of each were read right), and for the moves read again from the whole clip afterwards
 (``reader.read_trace``, as a saved solve can be). ``--still``: moves invented while no layer
 turns. ``--free``: clips without labels, such as real solves: moves a minute and pairs that undo
@@ -19,7 +20,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from cache_turn_features import TEST, drill_moves
+from cache_turn_features import TEST, clip_name, drill_moves
 
 from mlcube.capture.video import VideoFile
 from mlcube.data.turn_sequences import load_drill
@@ -75,7 +76,7 @@ def main() -> None:
     parser.add_argument("clips", type=Path, nargs="*", help="default: the test clips")
     parser.add_argument("--turn-model", type=Path, required=True)
     parser.add_argument("--sequence-model", type=Path)
-    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v3.mlpackage"))
+    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v4.mlpackage"))
     parser.add_argument(
         "--still",
         type=Path,
@@ -98,8 +99,8 @@ def main() -> None:
                         help="with --every: blur each frame over those left out")  # fmt: skip
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    clips = args.clips or [c for c in sorted(Path("data/raw").glob("*/drill_*.mp4"))
-                           if c.stem.removeprefix("drill_") in TEST]  # fmt: skip
+    clips = args.clips or [c for c in sorted(Path("data/raw").glob("2*/drill_*.mp4"))
+                           if clip_name(c) in TEST]  # fmt: skip
     SequenceReader.BLANK, SequenceReader.UNDO = args.blank, args.undo
     slower = {"every": args.every, "shutter": args.shutter}
     detector, model = LearnedCubeDetector(args.detector), TurnModel(args.turn_model)
@@ -113,7 +114,7 @@ def main() -> None:
     rows, spent, still, free = {}, [], {}, {}
     kinds = {k: [0, 0] for k in KINDS}
     for clip in clips:
-        drill, name = load_drill(clip), clip.stem.removeprefix("drill_")
+        drill, name = load_drill(clip), clip_name(clip)
         reader = make_reader(SolverView(drill.view))
         moves, _ = read_clip(clip, reader, detector, spent, **slower)
         truth = drill_moves(clip)

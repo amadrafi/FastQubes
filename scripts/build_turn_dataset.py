@@ -236,7 +236,7 @@ def main() -> None:
     parser.add_argument("--aligned", type=Path, help="aligned.json from align_tokens.py")
     parser.add_argument("--aligned-repeat", type=int, default=4)
     parser.add_argument("--still-every", type=int, default=2)
-    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v3.mlpackage"))
+    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v4.mlpackage"))
     parser.add_argument("--offsets", type=float, nargs="+", default=[0.0, 1 / 30, 2 / 30],
                         help="stacked frames, seconds before the current one")  # fmt: skip
     parser.add_argument("--out", type=Path, required=True)

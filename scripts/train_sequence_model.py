@@ -38,7 +38,15 @@ import numpy as np
 import torch
 
 from mlcube.moves.metrics import align
-from mlcube.moves.sequence import BLOCKS, JOIN, build_sequence_net, join_doubles, read_out
+from mlcube.moves.sequence import (
+    BLOCKS,
+    JOIN,
+    build_sequence_net,
+    join_doubles,
+    mix,
+    on_clock,
+    read_out,
+)
 from mlcube.moves.tokens import BLANK, TOKENS, undoes
 
 ROTATIONS = np.array([i for i, (_, layers, _) in enumerate(TOKENS, 1) if len(layers) == 3])
@@ -54,7 +62,8 @@ def load(root: Path) -> list[dict]:
     """Every cached clip. ``kind``: drill (moves known), sequence (animated), still (no layer
     turns), free (no labels: only looked at), solve (a verified real solve). ``base`` names the
     recording a version came from; a clip played backwards (``~rev``) or faster (``~x2``) keeps
-    its base and family."""
+    its base and family. A clip from a 30 fps camera (``30fps_``) is put on a 60 Hz clock, as the
+    app reads it, and shares its family with the same algorithm at 60."""
     clips = []
     for f in sorted(root.glob("*.npz")):
         d = np.load(f)
@@ -62,11 +71,15 @@ def load(root: Path) -> list[dict]:
         kind = str(d["kind"]) if "kind" in d else ("drill" if f.stem.startswith("drill_") else
                                                    "sequence")  # fmt: skip
         base = name.split("~")[0]
-        clips.append({"name": name, "x": d["x"].astype(np.float32), "y": d["y"],
+        x, times = d["x"].astype(np.float32), d["times"]
+        if name.startswith("30fps_"):
+            rows = on_clock(times)
+            x, times = np.stack([mix(v, rows) for v in x]).astype(np.float32), mix(times, rows)
+        clips.append({"name": name, "x": x, "y": d["y"],
                       "test": bool(d["test"]) or kind == "free", "kind": kind,
-                      "real": kind != "sequence", "base": base, "times": d["times"],
+                      "real": kind != "sequence", "base": base, "times": times,
                       "drill": f.stem.startswith("drill_"),
-                      "family": re.sub(r"_\d+$", "", base)})  # fmt: skip
+                      "family": re.sub(r"^30fps_|_\d+$", "", base)})  # fmt: skip
     return clips
 
 

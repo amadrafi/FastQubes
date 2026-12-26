@@ -42,10 +42,10 @@ from mlcube.ui.overlay import CompletionSignal
 from mlcube.ui.replay import HistoryScreen
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_MODEL = REPO / "models" / "cube_det_v3.mlpackage"
+DEFAULT_MODEL = REPO / "models" / "cube_det_v4.mlpackage"
 # Used when they exist; ``--turn-model`` alone selects the older angle reader.
 DEFAULT_TURN = REPO / "models" / "turn_v6.mlpackage"
-DEFAULT_SEQUENCE = REPO / "models" / "seq_v4.pt"
+DEFAULT_SEQUENCE = REPO / "models" / "seq_v5.pt"
 DEFAULT_SOLVES = REPO / "runs" / "solves"
 WINDOW = "ML-Cube"
 SLOW_CAMERA = """The camera itself is slower than asked for. Usual causes: too little light
