@@ -12,12 +12,18 @@ would learn the drills' algorithms by heart instead of watching the cube; with t
 cannot tell a double done as two flicks from a single turn. It is also the delay of the live
 output. Several networks trained from different starts can vote (their probabilities are
 averaged), which is steadier than any one of them.
+
+Those few frames are 1/60 s apart in everything it was trained on. A slower camera shows every
+turn in fewer frames, as if it were made faster, and most moves are lost: on the test drills 29%
+right at 30 fps against 76% at 60. ``on_clock`` puts its frames back on a 60 Hz clock, with mixed
+ones between them (68%); ``SequenceDecoder`` does the same as they arrive.
 """
 
 from __future__ import annotations
 
 import json
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -29,11 +35,53 @@ from mlcube.moves.tokens import BLANK, N_TOKENS, parts, token
 BLOCKS = ((1, 5), (2, 5), (1, 3))  # (dilation, kernel) of each layer: 7 frames to either side
 FPS = 60.0
 JOIN = 12  # two flicks of one layer at most this many frames apart are one double (0.2 s)
+# Frames are only mixed in for a slow camera: at 60 fps an uneven clock looks like lost frames,
+# and mixing there cost 3 points on the test drills. No 60 fps recording here comes above 19 ms.
+SLOW = 0.022  # seconds: a usual gap between frames above this is a slow camera
+HOLE = 0.1  # seconds: longer gaps are holes, and stay holes
+RECENT = 31  # gaps the usual one is taken from
+FIRST = 7  # the first gaps are judged together, when this many are in
 
 
 def context_of(blocks) -> int:
     """Frames to either side that can affect one frame's output."""
     return sum(dilation * (kernel // 2) for dilation, kernel in blocks)
+
+
+def _to_mix(recent: Sequence[float], gap: float) -> int:
+    """How many frames to mix in between two that are ``gap`` seconds apart, after ``recent``
+    gaps (this one included)."""
+    usual = [g for g in recent if g <= HOLE]
+    if gap > HOLE or not usual or float(np.median(usual)) <= SLOW:
+        return 0
+    return max(int(gap * FPS + 0.5) - 1, 0)
+
+
+def on_clock(times: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The rows that put a stream of frames on a 60 Hz clock, if its camera is slow: (a, b, w),
+    where row i is frame a[i] and frame b[i] mixed (``mix``), w[i] of the latter. Every frame is
+    there as it is (a == b); at 60 fps nothing else is. Doing it twice changes nothing more."""
+    gaps = np.diff(np.asarray(times, float))
+    a, b, w = ([0], [0], [0.0]) if len(times) else ([], [], [])
+    for i, gap in enumerate(gaps):
+        end = max(i + 1, FIRST)
+        n = _to_mix(gaps[max(0, end - RECENT) : end], gap) + 1
+        a += [i] * (n - 1) + [i + 1]
+        b += [i + 1] * n
+        w += [k / n for k in range(1, n)] + [0.0]
+    return np.array(a, int), np.array(b, int), np.array(w, float)
+
+
+def mix(x: np.ndarray, rows: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
+    """``x`` (one entry per frame) at the rows of ``on_clock``, in its own dtype."""
+    a, b, w = rows
+    x = np.asarray(x)
+    out = x[b]
+    between = a != b
+    if between.any():
+        share = w[between].reshape(-1, *[1] * (x.ndim - 1))
+        out[between] = (1 - share) * x[a[between]] + share * x[b[between]]
+    return out
 
 
 def build_sequence_net(n_in: int, width: int = 160, dropout: float = 0.3, blocks=BLOCKS):
@@ -324,9 +372,11 @@ class SequenceDecoder:
     """Streaming: one frame's features in, the moves that are now certain out.
 
     A frame's output is final once ``model.context`` later frames are in: that is the delay.
+    Frames of a slow camera are put on a 60 Hz clock as they come (``on_clock``: the same rows).
+    Its first ``FIRST`` gaps say whether it is slow; nothing could be decided before that anyway.
     ``blank`` weighs "nothing" against the moves before the best is taken: above 1 a move needs
-    clearer evidence. ``log`` keeps (time, probabilities, features) of every frame decided;
-    ``reset`` leaves it."""
+    clearer evidence. ``log`` keeps (time, probabilities, features) of every frame decided, mixed
+    ones too; ``reset`` leaves it."""
 
     def __init__(self, model: SequenceModel, blank: float = 1.0):
         self.model, self.context, self.blank = model, model.context, blank
@@ -337,9 +387,36 @@ class SequenceDecoder:
         self._x: deque[np.ndarray] = deque(maxlen=2 * self.context + 1)
         self._t: deque[float] = deque(maxlen=2 * self.context + 1)
         self._run: list | None = None  # token, start time, last time, score of the open run
+        self._early: list[tuple[np.ndarray, float]] | None = []  # until the camera's rate is known
+        self._gaps: deque[float] = deque(maxlen=RECENT)
+        self._last: tuple[np.ndarray, float] | None = None  # the last frame read
 
     def update(self, features: np.ndarray, t: float) -> list[tuple[int, float, float, float]]:
         """Returns (token, start, end, score) of each move finished by this frame."""
+        if self._early is None:
+            self._gaps.append(t - self._last[1])
+            return self._read(features, t)
+        self._early.append((features, t))
+        return self._begin() if len(self._early) > FIRST else []
+
+    def _begin(self) -> list[tuple[int, float, float, float]]:
+        """The first frames, once their gaps have told the camera's rate."""
+        early, self._early = self._early, None
+        self._gaps.extend(b[1] - a[1] for a, b in zip(early, early[1:], strict=False))
+        return [move for features, t in early for move in self._read(features, t)]
+
+    def _read(self, features: np.ndarray, t: float) -> list[tuple[int, float, float, float]]:
+        """A frame, after the mixed ones that belong before it."""
+        out = []
+        if self._last is not None:
+            before, t0 = self._last
+            n = _to_mix(self._gaps, t - t0) + 1
+            for k in range(1, n):
+                out += self._push((1 - k / n) * before + k / n * features, t0 + (t - t0) * k / n)
+        self._last = (features, t)
+        return out + self._push(features, t)
+
+    def _push(self, features: np.ndarray, t: float) -> list[tuple[int, float, float, float]]:
         if not self._x:  # before the first frame: the same cube, at rest
             for i in range(self.context):
                 self._x.append(features)
@@ -364,11 +441,11 @@ class SequenceDecoder:
 
     def flush(self) -> list[tuple[int, float, float, float]]:
         """End of the clip: the last frames, as if the cube then stayed still."""
-        out = []
+        out = self._begin() if self._early else []
         if self._x:
             last, t = self._x[-1], self._t[-1]
             for i in range(self.context):
-                out += self.update(last, t + (i + 1) / FPS)
+                out += self._push(last, t + (i + 1) / FPS)
         if self._run is not None:
             out.append(tuple(self._run))
         self.reset()

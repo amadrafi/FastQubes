@@ -3,6 +3,8 @@ import pytest
 
 from mlcube.moves.sequence import (
     BLOCKS,
+    FIRST,
+    FPS,
     Heard,
     SequenceDecoder,
     SequenceModel,
@@ -11,7 +13,9 @@ from mlcube.moves.sequence import (
     context_of,
     decode,
     join_doubles,
+    mix,
     move_prior,
+    on_clock,
     read_out,
     save_weights,
 )
@@ -71,6 +75,74 @@ def test_streaming_gives_the_same_moves_as_reading_the_whole_clip():
     assert when[0] == 8 + EchoModel.context  # once it has ended, plus the context
     assert dec.update(np.array([0.0]), 9.0) == []  # flushed: ready for a new clip
     assert BLANK == 0
+
+
+def _uneven(n, fps, seed=0):
+    """Frame times as a webcam's: up to 3 ms early or late."""
+    return np.arange(n) / fps + np.random.default_rng(seed).uniform(-0.003, 0.003, n)
+
+
+def test_a_60_fps_stream_is_left_alone():
+    times = _uneven(300, FPS)
+    times[100:] += 2 / FPS  # frames lost now and then are not a slow camera
+    times[200:] += 1.0
+    a, b, w = on_clock(times)
+    assert (a == np.arange(300)).all() and (b == a).all() and not w.any()
+    assert len(on_clock(times[:0])[0]) == 0 and len(on_clock(times[:1])[0]) == 1
+    dec = SequenceDecoder(EchoModel())
+    for i, t in enumerate(times):
+        dec.update(np.array([float(i % 3)]), t)
+    dec.flush()
+    assert [t for t, *_ in dec.log] == list(times)
+
+
+@pytest.mark.parametrize("fps", [15, 24, 30, 33])
+def test_a_slow_cameras_frames_are_put_on_a_60_hz_clock(fps):
+    times = _uneven(200, fps)
+    times[120:] += 0.5  # the cube was lost here: a hole stays one
+    rows = a, b, _ = on_clock(times)
+    clock = mix(times, rows)
+    steps = np.diff(clock)
+    assert np.sort(steps)[-1] > 0.5 and np.sort(steps)[-2] < 0.026
+    assert np.median(steps) == pytest.approx(1 / FPS, abs=0.005)
+    assert (clock[a == b] == times).all()  # every frame is there, as it is
+    x = np.arange(400, dtype=np.float32).reshape(200, 2)
+    assert mix(x, rows).dtype == np.float32 and (mix(x, rows)[a == b] == x).all()
+    assert len(on_clock(clock)[0]) == len(clock)  # twice changes nothing more
+
+
+@pytest.mark.parametrize("n", [3, FIRST, FIRST + 1, 90])
+def test_a_slow_stream_is_read_as_the_whole_clip_on_the_clock(n):
+    times = _uneven(n, 30)
+    x = np.random.default_rng(1).normal(size=(n, 1))
+
+    class Watch(EchoModel):
+        def middle(self, features):
+            return _probs([0])[0]
+
+    dec = SequenceDecoder(Watch())
+    for f, t in zip(x, times, strict=True):
+        dec.update(f, t)
+    dec.flush()
+    rows = on_clock(times)
+    assert np.allclose([t for t, *_ in dec.log], mix(times, rows))
+    assert np.allclose([f for *_, f in dec.log], mix(x, rows), atol=2e-3)  # kept as float16
+
+
+def test_a_turn_filmed_at_30_fps_reaches_the_network_as_long_as_at_60():
+    """A network that hears a move only in at least three frames, as one trained at 60 fps."""
+
+    class Long(EchoModel):
+        def middle(self, features):
+            on = features[self.context - 1 : self.context + 2, 0] >= 0.4
+            return _probs([7 if on.all() else 0])[0]
+
+    for step in (1, 2):  # 60 fps, 30 fps
+        level = np.array([0.0] * 20 + [1.0] * 4 + [0.0] * 20)
+        dec, out = SequenceDecoder(Long()), []
+        for i in range(0, len(level), step):
+            out += dec.update(level[i : i + 1], i / 60)
+        assert [m[0] for m in out + dec.flush()] == [7]
 
 
 def test_align_places_known_moves_where_the_network_hears_them():
