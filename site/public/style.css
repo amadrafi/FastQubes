@@ -103,10 +103,12 @@ h1 {
   max-width: 9.2em;
   font-size: clamp(32px, min(10.2vw, 3vw + 54px), 100px);
   font-weight: 800;
-  line-height: 0.96;
+  line-height: 1.1;
   letter-spacing: -0.035em;
   text-wrap: balance;
 }
+/* As tall as its letters, so that it stays clear of the line above. */
+h1 mark { display: inline-block; margin: 0 -0.1em; padding: 0 0.1em; border-radius: 0.14em; background: var(--yellow); color: var(--black); line-height: 0.96; }
 .title { display: flex; flex-direction: column; gap: 22px; }
 .title p { max-width: 32em; text-wrap: pretty; }
 .install { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; width: 100%; max-width: 640px; }
