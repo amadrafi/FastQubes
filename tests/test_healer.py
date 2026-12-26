@@ -216,6 +216,20 @@ def test_a_live_trace_is_read_again_by_a_new_sequence_model(tmp_path):
     assert np.allclose(trace.probs.sum(1), 1, atol=1e-4)
 
 
+def test_a_slow_cameras_live_trace_is_read_again_on_the_clock(tmp_path):
+    """Saved by a version that read a 30 fps camera's frames as they came."""
+    _tiny_sequence_model(tmp_path / "seq_v4.pt")
+    slow = _trace()
+    slow.times = np.arange(120) / 30
+    path = SolveHistory(tmp_path).add(SolveRecord(MOVES, start_state=SOLVED), slow)
+    models = Models("turn_v6.mlpackage", str(tmp_path / "seq_v4.pt"))
+    trace, source = best_trace(path, SolveRecord.load(path), models)
+    assert source == "live" and len(trace.times) == len(trace.probs) == 239
+    assert np.allclose(np.diff(trace.times), 1 / 60) and np.allclose(trace.probs.sum(1), 1)
+    assert np.allclose(trace.features[::2], slow.features, atol=1e-2)
+    assert len(SolveTrace.load(path.parent / SolveRecord.load(path).trace).times) == 120  # kept
+
+
 # ---------------------------------------------------------------------------------- the queue
 def _solve(folder: Path, stamp: str, video: bool = False, **kw) -> str:
     record = SolveRecord(MOVES, start_state=SOLVED, solved=True, **kw)
@@ -299,6 +313,20 @@ def test_a_solve_with_video_is_read_again_then_healed(tmp_path):
     queue.add(sid)
     _apply(tmp_path, _drain(queue))
     assert stages.ran[2:] == [("healing", sid)] and not queue.stale(SolveRecord.load(path))
+
+
+def test_a_slow_cameras_video_is_read_again_if_it_was_read_off_the_clock(tmp_path):
+    sid, stages = _solve(tmp_path, "20261219_100000", video=True), Stages()
+    queue = _queue(tmp_path, stages)
+    old = _trace(models=MODELS.reading)
+    old.times = np.arange(120) / 30
+    old.save(video_trace_path(tmp_path / f"{sid}.json"))
+    queue.add(sid)
+    _drain(queue)
+    assert stages.ran == [("reading", sid), ("healing", sid)]
+    queue.add(sid)  # now it is on the clock: once is enough
+    _drain(queue)
+    assert stages.ran[2:] == [("healing", sid)]
 
 
 def test_a_failed_reading_still_heals_and_a_failed_healing_says_so(tmp_path):

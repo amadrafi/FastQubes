@@ -10,7 +10,15 @@ from mlcube.analytics.solve import SolveRecord
 from mlcube.analytics.trace import SolveTrace
 from mlcube.detection.cube import CubeDetection
 from mlcube.moves.hold import Hold
-from mlcube.moves.offline import ORDER, SCANNED, TURNING, OfflineReader, VideoPass, reread
+from mlcube.moves.offline import (
+    ORDER,
+    SCANNED,
+    TURNING,
+    OfflineReader,
+    VideoPass,
+    clocked,
+    reread,
+)
 from mlcube.moves.tokens import N_TOKENS, d4_tokens, token_of
 from mlcube.moves.turn_model import d4_image
 from mlcube.moves.view import SolverView
@@ -142,6 +150,32 @@ def test_the_frames_capture_times_are_used_when_saved(solve, tmp_path):
     np.save(tmp_path / "solve_1.frames.npy", times)
     trace = reread(record, tmp_path, tta=1, reader=OfflineReader(Cube(cube.box), Turns(), Still()))
     assert np.allclose(trace.times, times[1:])
+
+
+def test_a_slow_cameras_video_is_read_on_a_60_hz_clock(solve, tmp_path):
+    folder, record, cube = solve
+    (tmp_path / record.video).symlink_to(folder / record.video)
+    np.save(tmp_path / "solve_1.frames.npy", 100.0 + np.arange(60) / 30)
+    trace = reread(record, tmp_path, tta=2, reader=OfflineReader(Cube(cube.box), Turns(), Still()))
+    n = 2 * 59 - 1  # a mixed frame between every two of the 59
+    assert len(trace.times) == len(trace.probs) == len(trace.features) == len(trace.motion) == n
+    assert np.allclose(np.diff(trace.times), 1 / 60)
+    seen = {round((s.time - 100.0) * 60) for s in trace.sightings}
+    assert len(seen) > 40 and all(i % 2 == 0 for i in seen)  # colours of real frames only
+
+
+def test_the_clock_keeps_stretches_apart_and_shares_out_the_motion():
+    times = np.concatenate([np.arange(10) / 30, 0.33 + np.arange(10) / 30])  # no hole between
+    segments = np.repeat([0, 1], 10)
+    feats = np.arange(20, dtype=np.float16).reshape(20, 1, 1)
+    looks = [f"look {i}" for i in range(20)]
+    scan = VideoPass(times, segments, feats, (0,), np.full(20, 0.1, np.float32), looks)
+    out = clocked(scan)
+    assert [int((out.segments == s).sum()) for s in (0, 1)] == [19, 19]
+    assert out.features[:19, 0, 0].tolist() == [i / 2 for i in range(19)]
+    assert [x for x in out.looks if x] == looks and out.looks[1] is None
+    assert out.motion[0] == pytest.approx(0.1) and out.motion[2] == pytest.approx(0.05)
+    assert clocked(out) is out
 
 
 def test_every_sticker_in_view_is_reported_as_held(solve, tmp_path):

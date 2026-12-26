@@ -9,7 +9,8 @@ that no model was trained on. Accuracy is 1 - edit distance / moves, also by kin
 many of each were read right), and for the moves read again from the whole clip afterwards
 (``reader.read_trace``, as a saved solve can be). ``--still``: moves invented while no layer
 turns. ``--free``: clips without labels, such as real solves: moves a minute and pairs that undo
-each other (R R'), which a solver almost never turns.
+each other (R R'), which a solver almost never turns. ``--every 2`` reads the same clips as a
+30 fps camera would show them, ``--shutter`` with the blur of its longer exposure.
 """
 
 import argparse
@@ -46,14 +47,25 @@ def undo_pairs(moves: list[Move]) -> dict:
     return {"moves": len(moves), "undo": pairs}
 
 
-def read_clip(clip: Path, reader, detector, spent: list[float]) -> tuple[list, float]:
-    """(moves, seconds) of a clip, frame by frame as the live app would see it."""
-    tracker, moves, t = CubeTracker(), [], 0.0
+def read_clip(
+    clip: Path, reader, detector, spent: list[float], every: int = 1, shutter: bool = False
+) -> tuple[list, float]:
+    """(moves, seconds) of a clip, frame by frame as the live app would see it. ``every``: only
+    every nth frame, as a slower camera; ``shutter``: each the mean of the n up to it, as if
+    that camera's shutter stayed open the whole time."""
+    tracker, moves, t, since = CubeTracker(), [], 0.0, None
     with VideoFile(clip) as video:
         for frame in video.frames():
-            cube, t = tracker.update(detector.detect(frame.image)), frame.timestamp
+            image, t = frame.image, frame.timestamp
+            if shutter:
+                since = image.astype(np.float32) if since is None else since + image
+            if (frame.index + 1) % every:
+                continue
+            if shutter:
+                image, since = (since / every).round().astype(np.uint8), None
+            cube = tracker.update(detector.detect(image))
             t0 = time.perf_counter()
-            moves += reader.update(frame.image, cube, t)
+            moves += reader.update(image, cube, t)
             spent.append(time.perf_counter() - t0)
     return moves + reader.flush(), t
 
@@ -80,11 +92,16 @@ def main() -> None:
     )
     parser.add_argument("--undo", type=float, default=SequenceReader.UNDO,
                         help="certainty a move undoing the last needs (0: any)")  # fmt: skip
+    parser.add_argument("--every", type=int, default=1,
+                        help="read every nth frame only (2: as a 30 fps camera)")  # fmt: skip
+    parser.add_argument("--shutter", action="store_true",
+                        help="with --every: blur each frame over those left out")  # fmt: skip
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     clips = args.clips or [c for c in sorted(Path("data/raw").glob("*/drill_*.mp4"))
                            if c.stem.removeprefix("drill_") in TEST]  # fmt: skip
     SequenceReader.BLANK, SequenceReader.UNDO = args.blank, args.undo
+    slower = {"every": args.every, "shutter": args.shutter}
     detector, model = LearnedCubeDetector(args.detector), TurnModel(args.turn_model)
     sequence = SequenceModel(args.sequence_model) if args.sequence_model else None
 
@@ -98,7 +115,7 @@ def main() -> None:
     for clip in clips:
         drill, name = load_drill(clip), clip.stem.removeprefix("drill_")
         reader = make_reader(SolverView(drill.view))
-        moves, _ = read_clip(clip, reader, detector, spent)
+        moves, _ = read_clip(clip, reader, detector, spent, **slower)
         truth = drill_moves(clip)
         a = align([m.move for m in moves], truth)
         total, errors = total + a.n_truth, errors + a.errors
@@ -118,14 +135,15 @@ def main() -> None:
           f"reading takes {1000 * np.median(spent):.1f} ms a frame")  # fmt: skip
     print("by kind:", {k: f"{r}/{n}" for k, (n, r) in kinds.items()})
     for clip in args.still:
-        moves, seconds = read_clip(clip, make_reader(SolverView("overhead")), detector, spent)
+        moves, seconds = read_clip(clip, make_reader(SolverView("overhead")), detector, spent,
+                                   **slower)  # fmt: skip
         false = [m.move for m in moves if not m.move.is_rotation]
         still[clip.stem] = 60 * len(false) / seconds
         print(f"{clip.stem}: {still[clip.stem]:.0f} invented turns a minute | "
               f"{format_sequence([m.move for m in moves])[:90]}")  # fmt: skip
     for clip in args.free:
         reader = make_reader(SolverView("overhead"))
-        moves, seconds = read_clip(clip, reader, detector, spent)
+        moves, seconds = read_clip(clip, reader, detector, spent, **slower)
         free[clip.stem] = {"seconds": seconds, "live": undo_pairs([m.move for m in moves])}
         if hasattr(reader, "trace"):
             again_moves = [m.move for m in read_trace(reader.trace(), reader.view)]

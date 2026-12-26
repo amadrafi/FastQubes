@@ -36,7 +36,7 @@ import math
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 
@@ -50,6 +50,7 @@ from mlcube.detection.cube import CubeTracker
 from mlcube.moves.facing import FacingTracker, look
 from mlcube.moves.hold import Sighting
 from mlcube.moves.reader import SequenceReader
+from mlcube.moves.sequence import mix, on_clock
 from mlcube.moves.tokens import N_TOKENS, d4_tokens, move_of
 from mlcube.moves.turn_model import (
     crop_square,
@@ -77,7 +78,8 @@ SCANNED = 0.9  # share of the progress for the pass over the frames; the rest: m
 
 @dataclass
 class VideoPass:
-    """One pass over a video, before the sequence model: one row per frame read.
+    """One pass over a video, before the sequence model: one row per frame read (and per frame
+    mixed in between, for a slow camera: ``clocked``).
 
     ``segments`` numbers the stretches with the cube in view; the sequence model reads each on its
     own. ``features``: (n, versions, n_in), version v from crop transform ``ks[v]``. ``looks``:
@@ -100,6 +102,32 @@ class VideoPass:
         question for every flip of the crop)."""
         logit = np.clip(self.features[:, :, TURNING].astype(np.float32), -50, 50)
         return (1 / (1 + np.exp(-logit))).mean(1)
+
+
+def clocked(scan: VideoPass) -> VideoPass:
+    """The pass on a 60 Hz clock, if the camera was slower (``sequence.on_clock``): the sequence
+    model and ``OfflineReader``'s numbers of frames expect that. The mixed frames show no colours,
+    and the picture's change since the last frame is shared out among the steps to this one."""
+    parts = []
+    for s in np.unique(scan.segments):  # each stretch on its own, as it is read
+        at = np.flatnonzero(scan.segments == s)
+        a, b, w = on_clock(scan.times[at])
+        parts.append((at[a], at[b], w))
+    if not parts or sum(len(p[0]) for p in parts) == len(scan.times):
+        return scan
+    rows = a, b, _ = tuple(np.concatenate(p) for p in zip(*parts, strict=True))
+    steps = np.bincount(b, minlength=len(scan.times))
+    return replace(
+        scan,
+        times=mix(scan.times, rows),
+        segments=scan.segments[b],
+        features=mix(scan.features, rows),
+        motion=(scan.motion / steps)[b].astype(np.float32),
+        looks=[scan.looks[j] if i == j else None for i, j in zip(a, b, strict=True)]
+        if scan.looks
+        else [],
+        boxes=None if scan.boxes is None else mix(scan.boxes, rows),
+    )
 
 
 def network_features(model, crops: list[np.ndarray]) -> np.ndarray:
@@ -172,7 +200,8 @@ class OfflineReader:
         """Every frame of ``video`` (times ``t0`` + the clip's own, or each frame's capture time
         from ``captured``): the cube found and tracked as live, its crop stack in ``tta`` versions
         through the turn model, motion, and with ``facing`` what its face reader sees.
-        ``progress``: told the share of the frames done (times ``SCANNED``) now and then."""
+        ``progress``: told the share of the frames done (times ``SCANNED``) now and then. A slow
+        camera's pass comes on a 60 Hz clock (``clocked``)."""
         if not 1 <= tta <= len(ORDER):
             raise ValueError(f"tta must be 1 to {len(ORDER)}")
         ks, model = ORDER[:tta], self.turn_model
@@ -231,16 +260,20 @@ class OfflineReader:
                     run()
         run()
         width = feats[0].shape[-1] if feats else 0
-        return VideoPass(
-            times=np.array(times, float),
-            segments=np.array(segments, int),
-            features=np.concatenate(feats) if feats else np.zeros((0, len(ks), width), np.float16),
-            ks=ks,
-            motion=np.array(motion, np.float32),
-            looks=looks,
-            frames=frames,
-            seconds=time.perf_counter() - started,
-            boxes=np.array(boxes, float).reshape(-1, 4),
+        return clocked(
+            VideoPass(
+                times=np.array(times, float),
+                segments=np.array(segments, int),
+                features=np.concatenate(feats)
+                if feats
+                else np.zeros((0, len(ks), width), np.float16),
+                ks=ks,
+                motion=np.array(motion, np.float32),
+                looks=looks,
+                frames=frames,
+                seconds=time.perf_counter() - started,
+                boxes=np.array(boxes, float).reshape(-1, 4),
+            )
         )
 
     # ------------------------------------------------------------------ the moves

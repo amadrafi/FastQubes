@@ -139,6 +139,14 @@ def video_trace_path(path: Path) -> Path:
     return path.with_name(f"{path.stem}.video.npz")
 
 
+def off_clock(times: np.ndarray) -> bool:
+    """Whether a trace is of a slow camera and was read frame by frame, as up to version 0.3.1:
+    most of its moves were lost. Read now, it would be on a 60 Hz clock (``sequence.on_clock``)."""
+    from mlcube.moves.sequence import on_clock
+
+    return len(on_clock(times)[0]) > len(times)
+
+
 def has_video(path: Path, record: SolveRecord) -> bool:
     """Whether the solve has its own video beside the record (old records may name a clip)."""
     v = record.video
@@ -287,15 +295,20 @@ def best_trace(path: Path, record: SolveRecord, models: Models) -> tuple[SolveTr
 
 def _live(path: Path, record: SolveRecord, models: Models) -> SolveTrace:
     """The live trace, its probabilities computed again from its features when the sequence
-    model is another."""
+    model is another, or when a slow camera's frames were read as they came (``off_clock``)."""
     trace = SolveTrace.load(path.parent / record.trace)
     seq, features = models.sequence, trace.features
     stale = seq is not None and not read_with(trace.models, Path(seq).stem)
-    if stale and features is not None and len(features):
-        from mlcube.moves.sequence import SequenceModel
+    slow = seq is not None and off_clock(trace.times)
+    if (stale or slow) and features is not None and len(features):
+        from mlcube.moves.sequence import SequenceModel, mix, on_clock
 
         model = SequenceModel(seq)
         if model.config["n_in"] == features.shape[1]:
+            if slow:
+                rows = on_clock(trace.times)
+                trace.times, features = mix(trace.times, rows), mix(features, rows)
+                trace.features, trace.motion = features, None
             trace.probs = model.probabilities(features)
             turn = trace.models.split(" + ")[0] if trace.models else ""
             trace.models = " + ".join(s for s in (turn, model.name) if s)
@@ -939,13 +952,16 @@ class HealQueue:
             return
 
     def _video_read(self, path: Path) -> bool:
-        """Whether the solve's video was read again with the current models."""
+        """Whether the solve's video was read again with the current models, and as slow cameras
+        have to be (``off_clock``)."""
         video = video_trace_path(path)
         if not video.is_file():
             return False
         try:
             with np.load(video) as d:
-                return read_with(str(d["models"]) if "models" in d else "", self.models.reading)
+                with_these = read_with(str(d["models"]) if "models" in d else "",
+                                       self.models.reading)  # fmt: skip
+                return with_these and not off_clock(d["times"])
         except (OSError, ValueError, KeyError):
             return False
 

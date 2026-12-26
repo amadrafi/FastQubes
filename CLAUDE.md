@@ -160,7 +160,8 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
 - **Turn pipeline** (`moves/reader.py` is what the app calls; `cube_app.py` uses the newest models by default):
   `moves/turn_model.py` (`TurnModel`: 160 px crops of the current frame and 33 / 67 ms earlier, YOLO11n backbone; call it
   in time order) → inner features → `moves/sequence.py` (small CTC network on numpy, weights from `.pt` or `.npz`; 7 frames of context each way; two quick flicks
-  become a double) → `moves/tokens.py` (54 moves: one, two or three layers about an axis) → `moves/view.py` (`SolverView`:
+  become a double; it knows 60 fps only, so `on_clock` mixes frames in for slower cameras, see
+  `docs/design/camera-30fps.md`) → `moves/tokens.py` (54 moves: one, two or three layers about an axis) → `moves/view.py` (`SolverView`:
   notation for where the camera is) → `analytics/solve.py` (`SolveRecord`, HTM/QTM/STM/ETM, TPS, pauses, `LiveTPS`).
   `AngleReader` is the older path (`moves/decoder.py`: HMM + fitted angles), faces and slices only, fails at speed: a
   quarter turn can last 3 frames. `moves/forced.py` and `sequence.align_tokens` time known moves in a clip.
