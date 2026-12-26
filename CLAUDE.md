@@ -10,7 +10,9 @@ M2 Pro (16 GB); models run on-device with Core ML. Phases and their exit criteri
 Phase 0 is done. Phase 1 has the box detector (no pose net yet). Phase 2's free-form scan runs live in
 `scripts/cube_app.py`. Phase 3 reads all moves (wide moves, slices and rotations too): 79% right on fast
 real test drills as read (`turn_v6` + `seq_v4`), 91% after healing with the colours seen
-(`docs/findings/facing-healing-replay.html`); no real solve healed with confidence yet. Phase 4 has TPS, move
+(`docs/findings/facing-healing-replay.html`); no real solve healed with confidence yet. The app
+reads with `cube_det_v4` + `turn_v6` + `seq_v5`: live 77% on those clips at 60 fps, 62% on real 30 fps ones
+(`docs/design/camera-30fps.md`). Phase 4 has TPS, move
 counts and CFOP stages, Phase 5 a replay of past solves. The product is FastQubes, a Mac app
 (`native/app`, a Tauri window around the timer's engine `scripts/cube_timer.py`; contract
 `docs/design/timer-app.md`); the OpenCV app stays for clip tests. Measured
@@ -58,7 +60,7 @@ python tools/synth/to_yolo.py data/synth/v1 data/synth/v2 --negatives data/backg
 python scripts/train_detector.py data/annotated/cube_det_v3/data.yaml --name cube_det_v3 --weights models/cube_det_v2.pt
 python scripts/train_detector.py <same data> --name cube_det_v3 --resume       # after Ctrl+C; may change --batch/--workers
 python scripts/export_coreml.py models/cube_det_v3.pt                          # -> models/cube_det_v3.mlpackage
-python scripts/evaluate.py data/raw/20261121 --detector learned --model models/cube_det_v3.mlpackage
+python scripts/evaluate.py data/raw/20261121 --detector learned --model models/cube_det_v4.mlpackage
 python scripts/benchmark_training.py <data.yaml> --weights <pt> --batch 16 32 --workers 0 2 4   # training speed
 ```
 
@@ -74,7 +76,7 @@ python scripts/train_turn_model.py data/annotated/turn_v6 --name turn_v6 --arch 
 python scripts/cache_turn_features.py --model models/turn_v6.pt --out data/annotated/seq_v3 --reverse 16 --fast 8 --labelled slow_turns_03 --still near_01 hands_00 hands_02 hands_03 far_00 far_01 --free fast_turns_00 slow_turns_01 slow_turns_02 near_02 hands_01
 python scripts/train_sequence_model.py data/annotated/seq_v3 --name seq_v4 --epochs 14 --splice 0.5 --still-share 0.25 --vote 3   # MPS, minutes; --folds 4 to compare settings
 python scripts/export_turn_model.py models/turn_v6.pt --inner                  # the app needs the inner features
-python scripts/evaluate_drills.py --turn-model models/turn_v6.mlpackage --sequence-model models/seq_v4.pt   # test clips, live pipeline
+python scripts/evaluate_drills.py --turn-model models/turn_v6.mlpackage --sequence-model models/seq_v5.pt   # test clips, live pipeline
 python scripts/evaluate_facing.py                                              # how the cube is held, per drill
 python scripts/heal_solve.py --simulate 40 --errors 0.1 0.2 0.3 --sightings    # healing on simulated CFOP solves
 python scripts/heal_solve.py runs/solves [--write]                             # heal saved solves
@@ -201,7 +203,9 @@ and replay depend only on it, so they are testable without vision.
 - **Drill clips**: test clips are `TEST` in `scripts/cache_turn_features.py`: never train on them. Takes whose real number of
   repeats differs from the sidecar are in `REPS`, takes done differently in `ALG`; "ends solved" does not prove it (some
   drills are solved after 3), and 28 drills start scrambled. Voting the top face's colours through the known moves
-  (`scripts/evaluate_facing.py`) finds such label errors.
+  (`scripts/evaluate_facing.py`) finds such label errors. `data/raw/30fps` holds the drills filmed at 30 fps under the older
+  clips' file names: the training scripts call them `30fps_<name>` (`cache_turn_features.clip_name`), and
+  `evaluate_drills.py` scores them only when they are named.
 - **Solves**: `runs/solves/solve_<stamp>.json` (`SolveRecord`, format 3: timer time, penalty, scramble, session;
   older formats load) + `.npz` (`SolveTrace`) + `.mp4` (timer attempts), with `sessions.json` and `settings.json`.
   Records without a session are the "Before timer" session (`history.LEGACY`).

@@ -94,16 +94,16 @@ def test_model_names():
 
 def test_the_app_reads_with_the_newest_approved_sequence_model(tmp_path):
     assert approved_sequence(tmp_path) is None
-    (tmp_path / "seq_v4.pt").write_bytes(b"")
-    assert approved_sequence(tmp_path) == tmp_path / "seq_v4.pt"
-    for k, approved in ((5, True), (6, False), (7, True)):
+    (tmp_path / "seq_v5.pt").write_bytes(b"")
+    assert approved_sequence(tmp_path) == tmp_path / "seq_v5.pt"
+    for k, approved in ((6, True), (7, False), (8, True)):
         (tmp_path / f"seq_v{k}.pt").write_bytes(b"")
         (tmp_path / f"seq_v{k}.json").write_text(json.dumps({"approved": approved}))
-    assert approved_sequence(tmp_path) == tmp_path / "seq_v7.pt"
-    (tmp_path / "seq_v7.npz").write_bytes(b"")  # the same without PyTorch
-    assert approved_sequence(tmp_path) == tmp_path / "seq_v7.npz"
-    (tmp_path / "seq_v7.json").write_text("{not json")
-    assert approved_sequence(tmp_path) == tmp_path / "seq_v5.pt"
+    assert approved_sequence(tmp_path) == tmp_path / "seq_v8.pt"
+    (tmp_path / "seq_v8.npz").write_bytes(b"")  # the same without PyTorch
+    assert approved_sequence(tmp_path) == tmp_path / "seq_v8.npz"
+    (tmp_path / "seq_v8.json").write_text("{not json")
+    assert approved_sequence(tmp_path) == tmp_path / "seq_v6.pt"
 
 
 # ---------------------------------------------------------------------------------- traces

@@ -57,7 +57,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clips", type=Path, nargs="+")
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v3.mlpackage"))
+    parser.add_argument("--detector", type=Path, default=Path("models/cube_det_v4.mlpackage"))
     parser.add_argument("--poor", type=float, default=3.0, help="cost per frame to distrust")
     args = parser.parse_args()
     detector, model = LearnedCubeDetector(args.detector), TurnModel(args.model)

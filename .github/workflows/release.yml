@@ -11,7 +11,7 @@ on:
       models:
         description: Version of the models zip attached to the release
         required: true
-        default: "2"
+        default: "3"
 
 permissions:
   contents: write # attaches files to the release

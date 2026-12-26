@@ -251,8 +251,8 @@ def test_the_models_are_looked_for_where_the_app_has_them(tmp_path):
     code = (
         "from mlcube.moves import offline as o; print(o.DETECTOR, o.TURN_MODEL, o.SEQUENCE_MODEL)"
     )
-    (tmp_path / "seq_v4.npz").write_bytes(b"")
+    (tmp_path / "seq_v5.npz").write_bytes(b"")
     env = {**os.environ, "FASTQUBES_MODELS": str(tmp_path), "PYTHONPATH": os.pathsep.join(sys.path)}
     said = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
-    names = ("cube_det_v3.mlpackage", "turn_v6.mlpackage", "seq_v4.npz")
+    names = ("cube_det_v4.mlpackage", "turn_v6.mlpackage", "seq_v5.npz")
     assert said.stdout.split() == [str(tmp_path / n) for n in names], said.stderr

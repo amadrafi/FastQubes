@@ -110,7 +110,7 @@ def read_with(trace_models: str, reading: str) -> bool:
     return all(n in have for n in re.split(r"[\s+,]+", reading or "") if n)
 
 
-def approved_sequence(models: Path, baseline: str = "seq_v4") -> Path | None:
+def approved_sequence(models: Path, baseline: str = "seq_v5") -> Path | None:
     """The sequence model the app reads with: the newest ``seq_v<k>`` whose ``.json`` says
     ``scripts/self_train.py`` approved it, else ``baseline``; None if neither is there. Its
     ``.npz`` goes before its ``.pt``: it needs no PyTorch (``sequence.save_weights``)."""

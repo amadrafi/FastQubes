@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML-Cube findings: plain tops</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --ink: #1d1c1a; --muted: #67645e; --line: #e4e1da;
+    --accent: #1f6f5c; --accent-soft: #dcefe9; --warn: #b4581a; --warn-soft: #f8e9dc;
+    --bad: #a8322d; --bar-old: #c9c4b8; --bar-new: #1f6f5c; --bar-v2: #2f4f9e; --code: #f2f0ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --surface: #1f1f1c; --ink: #ecebe6; --muted: #a09d95; --line: #33322e;
+      --accent: #6fcdb3; --accent-soft: #1d332d; --warn: #e79b5c; --warn-soft: #3a2a1c;
+      --bad: #ec8079; --bar-old: #56534c; --bar-new: #4fb69b; --bar-v2: #7f9be6; --code: #272724;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 24px; margin-bottom: 32px; }
+  .kicker { color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 8px 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 48px 0 12px; letter-spacing: -.005em; }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--muted); margin: 0; }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 24px 0 8px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.good b { color: var(--accent); }
+  .tablewrap { overflow-x: auto; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  tr.total td { font-weight: 700; }
+  td.low { color: var(--bad); }
+  .bars { margin: 18px 0 8px; }
+  .bar-row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: center; margin-bottom: 10px; font-size: 14px; }
+  .bar-pair { display: grid; gap: 3px; }
+  .bar { height: 14px; border-radius: 3px; min-width: 2px; position: relative; }
+  .bar i { position: absolute; left: calc(100% + 6px); top: -4px; font-style: normal; font-size: 12.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bar.old { background: var(--bar-old); } .bar.new { background: var(--bar-new); } .bar.v2 { background: var(--bar-v2); }
+  .track { padding-right: 56px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .legend .l-old::before { background: var(--bar-old); } .legend .l-new::before { background: var(--bar-new); } .legend .l-v2::before { background: var(--bar-v2); }
+  figure { margin: 18px 0 22px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 8px; }
+  .note { background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 15px; }
+  .note.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 12px 0 18px; }
+  pre code { background: none; padding: 0; }
+  ul, ol { padding-left: 22px; margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="kicker">ML-Cube findings &middot; Cube detector v4</div>
+  <h1>The detector lost cubes with a plain top; new renders and 48 real frames fix it</h1>
+  <p class="lede"><code>cube_det_v3</code> finds no cube in many frames where the face towards the camera is all one colour:
+  a third of the frames with white on top, an eighth of the last tenth of a real solve. <code>cube_det_v4</code> loses one
+  frame in all 13 solves. Move reading gains on white tops and is unchanged elsewhere.</p>
+  <p class="meta">26 December 2026 &middot; confidence 0.35 &middot; Core ML packages, as the app runs them &middot; the app still uses v3</p>
+</header>
+
+<div class="stats">
+  <div class="stat good"><b>178 &rarr; 1</b><span>frames without a box in 13 real solves (9,616 frames)</span></div>
+  <div class="stat good"><b>31% &rarr; 0%</b><span>frames without a box, white tops held out</span></div>
+  <div class="stat good"><b>78 &rarr; 0</b><span>the same in 39 older drills (16,425 frames)</span></div>
+  <div class="stat good"><b>57% &rarr; 65%</b><span>moves read right live, white tops held out (184 moves)</span></div>
+</div>
+
+<h2>Why v3 lost them</h2>
+<p>It is any plain top, not only a white one. In the real solves the last layer is yellow, and the lost frames looked at (up to three
+a solve) nearly all show a plain yellow top, often smeared by a U turn. White is worse because of the
+logo: v3 sometimes boxes only that, about 45 px wide on a cube of about 200.</p>
+<figure><img src="img/plain-tops-v3-v4.jpg" alt="Eight frames with a plain white or yellow top, boxed by v4">
+<figcaption>Green: v4. Orange: v3, which boxes the logo in the first frame and finds nothing in the other seven. Top row: held-out
+30 fps drills. Bottom row: real solves.</figcaption></figure>
+<p>The renders v3 was trained on had little of this: no logo, dark seams between all pieces where this cube shows only four dark
+gaps round the centre, seldom a plain face turned to the camera, and no layer smeared by its own turn.</p>
+
+<h2>What was added</h2>
+<ul>
+  <li><b>3,000 renders</b> (<code>tools/synth/render.py --tops</code>): one face towards the camera, white in 44% and yellow in 28%,
+  about two thirds of them plain; an invented logo on most white centres; pieces that touch; cream white; and in a quarter of the
+  images a layer smeared over up to a quarter turn.</li>
+  <li><b>48 real frames</b> from eight 30 fps drills, boxed by eye (<code>data/annotated/cube_hand_v1</code>), each used 8 times.</li>
+</ul>
+<figure><img src="img/plain-tops-renders.jpg" alt="Eight of the new renders"><figcaption>Eight of the new renders.</figcaption></figure>
+<p>Two fine-tunes, so that the share of each is known: <b>v4a</b> from v3 on renders only (v2, v3 and the new ones, 4 epochs), then
+<b>v4</b> from v4a with the real frames added (3 epochs).</p>
+
+<h2>Boxes</h2>
+<p>None of these clips was trained on. &ldquo;Logo only&rdquo; is a box under 100 px.</p>
+<div class="tablewrap"><table>
+<tr><th>Frames without a box + logo only</th><th>Frames</th><th>v3</th><th>v4a, renders only</th><th>v4</th></tr>
+<tr><td>White tops, 30 fps: <code>y</code></td><td>184</td><td class="low">46.2% + 9.8%</td><td>13.6% + 4.3%</td><td>0 + 0</td></tr>
+<tr><td><code>jperm</code></td><td>252</td><td class="low">31.7% + 3.2%</td><td>10.3% + 3.2%</td><td>0 + 0</td></tr>
+<tr><td><code>tperm</code></td><td>290</td><td class="low">25.5% + 2.4%</td><td>12.1% + 1.0%</td><td>0 + 0</td></tr>
+<tr><td><code>sexy_01</code></td><td>109</td><td class="low">18.3% + 4.6%</td><td>2.8% + 0.9%</td><td>0 + 0</td></tr>
+<tr><td>Other 30 fps clips not trained on (8)</td><td>1,920</td><td>1.1% + 0</td><td>0.2% + 0</td><td>0 + 0</td></tr>
+<tr><td>Real solves (13)</td><td>9,616</td><td>1.85% + 0</td><td>0.01% + 0</td><td>0.01% + 0</td></tr>
+<tr><td>... the last tenth of each</td><td></td><td class="low">12.2%</td><td>0.1%</td><td>0.0%</td></tr>
+<tr><td>Older 60 fps drills (39)</td><td>16,425</td><td>0.47% + 0</td><td>0.03% + 0</td><td>0 + 0.02%</td></tr>
+</table></div>
+<p>A box can also be in the wrong place, so 56 frames of these clips were boxed by eye before v4 was trained. Overlap is
+intersection over union (1 is perfect).</p>
+<div class="tablewrap"><table>
+<tr><th>Hand-boxed frames</th><th>Frames</th><th>v3: overlap over 0.75</th><th>v4a</th><th>v4</th><th>Mean overlap where found, v3 &rarr; v4</th></tr>
+<tr><td>White tops, held out</td><td>32</td><td class="low">59%</td><td>72%</td><td>97%</td><td>0.79 &rarr; 0.89</td></tr>
+<tr><td>Real solves (half picked because v3 lost them)</td><td>12</td><td class="low">50%</td><td>100%</td><td>100%</td><td>0.91 &rarr; 0.90</td></tr>
+<tr><td>Older drills</td><td>12</td><td>100%</td><td>100%</td><td>100%</td><td>0.89 &rarr; 0.89</td></tr>
+</table></div>
+<p>The renders alone settle the real solves; the white tops need the real frames as well.</p>
+
+<h2>Moves</h2>
+<p><code>scripts/evaluate_drills.py</code>'s scoring with <code>turn_v6</code> and <code>seq_v4</code>, only the detector changed. Ranges: 95%, clips drawn again.</p>
+<div class="tablewrap"><table>
+<tr><th>Moves read right, live</th><th>Moves</th><th>v3</th><th>v4a</th><th>v4</th><th>v4 &minus; v3</th></tr>
+<tr><td>White tops, held out (4 clips)</td><td>184</td><td>57.1%</td><td>63.0%</td><td>64.7%</td><td>+7.6 (+3.3 to +8.4)</td></tr>
+<tr><td>All 30 fps clips not trained on (12)</td><td>508</td><td>63.6%</td><td>65.2%</td><td>66.3%</td><td>+2.8 (0.0 to +5.3)</td></tr>
+<tr><td>All 30 fps clips (20)</td><td>736</td><td>61.3%</td><td>62.1%</td><td>63.7%</td><td>+2.4 (&minus;0.3 to +5.2)</td></tr>
+<tr><td>Older test clips (13)</td><td>347</td><td>73.5%</td><td>72.6%</td><td>73.8%</td><td>+0.3 (&minus;1.8 to +3.7)</td></tr>
+</table></div>
+<p>Read again from the whole clip the changes are smaller and all within chance: +4.9, +0.4, +1.2 and &minus;0.9 points. <code>y_00</code> still reads
+0 of its 6 rotations in both sessions, though v4 has the cube in every frame: that is the move reading, not the detector.</p>
+
+<h2>Limits</h2>
+<ul>
+  <li><b>Same desk, same cube.</b> The white test clips were recorded in the same session as the 48 real frames. The real solves
+  and older drills are other sessions, but the same person, cube and desk. Another cube or room is not tested.</li>
+  <li><b>A white top close to the camera</b> (over about 400 px, <code>near_02</code>) still gives only the logo in 51 of
+  2,204 frames, as many as with v3. The new renders stop at 42% of the picture's height.</li>
+  <li><b>Wrong boxes.</b> In 3 frames of <code>20261216/fat_antisune</code>, fingers over the cube, v4 boxes a dark spot on the
+  chair; v3 loses 8 frames of that clip. Without a cube (<code>empty_00</code>, 1,271 frames) v4 boxes something in 9, v3 in 6.</li>
+  <li><b>Slightly looser on the old renders:</b> mAP50-95 0.797 &rarr; 0.782 on 420 held-out ones; recall 0.987 &rarr; 0.995.</li>
+  <li><b>Healing</b> with v4's boxes is not tested, nor are turn models trained on them.</li>
+</ul>
+
+<h2>Repeat it</h2>
+<pre><code>.venv-synth/bin/python tools/synth/render.py --tops --seed 40 --out data/synth/tops_v1 --n 3000
+python tools/synth/to_yolo.py data/synth/v2 data/synth/v3 data/synth/tops_v1 --negatives data/backgrounds/real --out data/annotated/cube_det_v4a
+python scripts/train_detector.py data/annotated/cube_det_v4a/data.yaml --name cube_det_v4a --weights models/cube_det_v3.pt --epochs 4
+# the 8 folders hand0 ... hand7 are links to data/annotated/cube_hand_v1/frames, so each frame counts 8 times
+python tools/synth/to_yolo.py data/synth/v2 data/synth/v3 data/synth/tops_v1 hand? --negatives data/backgrounds/real --out data/annotated/cube_det_v4
+python scripts/train_detector.py data/annotated/cube_det_v4/data.yaml --name cube_det_v4 --weights models/cube_det_v4a.pt --epochs 3
+python scripts/export_coreml.py models/cube_det_v4.pt</code></pre>
+<p>The repeats scored are those the 30 fps clips really hold: 5 in <code>jperm_00</code>, 6 in the others.</p>
+
+<footer>ML-Cube &middot; written 26 December 2026</footer>
+</main>
+</body>
+</html>

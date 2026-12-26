@@ -46,19 +46,28 @@ from mlcube.moves.view import SolverView
 
 # Never trained on. Every kind of move and speed, some algorithms in no training clip.
 TEST = {"tperm_00", "uaperm_00", "sexy_02", "sexy_03", "sledge_01", "L_00", "Up_00", "Fp_00",
-        "y_00", "fat_antisune_00", "oll_h_00", "s_comm_01", "x_sexy_00"}  # fmt: skip
+        "y_00", "fat_antisune_00", "oll_h_00", "s_comm_01", "x_sexy_00",
+        "30fps_tperm_00", "30fps_uaperm_00", "30fps_oll_h_00", "30fps_fat_antisune_00",
+        "30fps_y_00"}  # fmt: skip
 # Takes with another number of reps than shown. Ending solved does not prove six: some drills
 # are back after three. Counted from the colour of the sticker facing the camera, which every
 # slice and wide move changes (sexy_03: by ``forced.align_moves`` with 1 to 10 reps). The single
 # moves B, L', R2 and M' were done 7 times: counted by eye from the layer's colours, after the
-# colours voted through the moves said so (19 December).
+# colours voted through the moves said so (19 December). 30fps_jperm: by eye, and by likelihood.
 REPS = {"sexy_03": 8, "oll_h_00": 3, "s_comm_01": 3, "s_comm_00": 1, "s_u_00": 3,
-        "B_00": 7, "Lp_00": 7, "R2_00": 7, "Mp_00": 7}  # fmt: skip
+        "B_00": 7, "Lp_00": 7, "R2_00": 7, "Mp_00": 7, "30fps_jperm_00": 5}  # fmt: skip
 # Takes done as another algorithm than shown: x_sexy_00 brings B up first (seen by eye).
 ALG = {"x_sexy_00": "x' R U R' U' x"}
 SKIP: set[str] = set()
 TILTED = {"B_00", "Bp_00"}  # held with B towards the camera: the "facing" view
 SLOW = 2.5  # moves per second: drills below this are also cached at twice the speed
+
+
+def clip_name(clip: Path) -> str:
+    """What a drill clip is called in ``TEST``, ``REPS`` and ``ALG`` and in the cache. The clips of
+    ``data/raw/30fps`` have the same file names as older ones, so their folder goes first."""
+    name = clip.stem.removeprefix("drill_")
+    return f"30fps_{name}" if clip.parent.name == "30fps" else name
 
 
 def duration(clip: Path, span: tuple[float, float]) -> float:
@@ -69,13 +78,12 @@ def duration(clip: Path, span: tuple[float, float]) -> float:
 
 def drill_moves(clip: Path) -> list[Move]:
     """The moves a drill clip really holds (``REPS`` and ``ALG`` correct the sidecar)."""
-    drill = load_drill(clip)
-    name = clip.stem.removeprefix("drill_")
+    drill, name = load_drill(clip), clip_name(clip)
     return parse_sequence(ALG.get(name, drill.alg)) * REPS.get(name, drill.reps)
 
 
 def drill_tokens(clip: Path) -> list[int]:
-    name = clip.stem.removeprefix("drill_")
+    name = clip_name(clip)
     view = SolverView("facing" if name in TILTED else load_drill(clip).view)
     return [token_of(m, view) for m in drill_moves(clip)]
 
@@ -86,8 +94,8 @@ def relabel(folder: Path) -> None:
     its number mod 8 (all training clips have 8 or 16 versions; test clips one, as recorded)."""
     for f in sorted(folder.glob("drill_*.npz")):
         d = dict(np.load(f))
-        name, backwards = f.stem.split("~")[0], "rev" in f.stem.partition("~")[2]
-        tokens = drill_tokens(next(Path(str(d["clip"])).parent.glob(f"{name}.mp4")))
+        backwards = "rev" in f.stem.partition("~")[2]
+        tokens = drill_tokens(Path(str(d["clip"])))
         tokens = played_backwards(tokens) if backwards else tokens
         ks = d.get("k", np.arange(len(d["x"])) % 8)
         y = np.stack([d4_tokens(int(k))[np.array(tokens, int)] for k in ks])
@@ -228,7 +236,7 @@ def main() -> None:
         return
     from mlcube.detection.learned import LearnedCubeDetector
 
-    detector = LearnedCubeDetector("models/cube_det_v3.mlpackage")
+    detector = LearnedCubeDetector("models/cube_det_v4.mlpackage")
     everywhere = (0.0, float("inf"))
     clips = []  # (clip, tokens, test, versions, kind, (from, to), speed, backwards)
 
@@ -236,14 +244,16 @@ def main() -> None:
         clips.append((clip, tokens, False, versions, kind, span, 1, False))
         back = played_backwards(tokens)
         clips.append((clip, back, False, reverse, kind, span, 1, True))
+        if clip.parent.name == "30fps":  # at twice the speed it would be a 15 fps camera's
+            return
         if tokens and len(tokens) < SLOW * duration(clip, span):
             clips.append((clip, tokens, False, args.fast, kind, span, 2, False))
             clips.append((clip, back, False, args.fast, kind, span, 2, True))
 
     for c in sorted(args.raw.glob("*/drill_*.mp4")):
-        if c.stem.removeprefix("drill_") in TEST:
+        if clip_name(c) in TEST:
             clips.append((c, drill_tokens(c), True, 1, "drill", everywhere, 1, False))
-        elif c.stem.removeprefix("drill_") not in SKIP:
+        elif clip_name(c) not in SKIP:
             add(c, drill_tokens(c), args.versions, "drill")
     for folder in find_sequences(args.sequences):
         test = int(folder.name.split("_")[-1]) >= args.first_test_sequence
@@ -262,7 +272,8 @@ def main() -> None:
     net, jobs, meta, found = model._net, [], [], {}
     for c, (clip, tokens, test, versions, kind, span, speed, backwards) in enumerate(clips):
         tag = "_".join(["rev"] * backwards + [f"x{speed}"] * (speed != 1))
-        name = clip.stem + (f"~{tag}" if tag else "")
+        stem = f"drill_{clip_name(clip)}" if clip.stem.startswith("drill_") else clip.stem
+        name = stem + (f"~{tag}" if tag else "")
         if versions == 0 or (args.out / f"{name}.npz").exists():
             continue
         if clip not in found:

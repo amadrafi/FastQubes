@@ -10,7 +10,7 @@ Printed: frames read and ms a frame, moves read again (``reader.read_trace``) ag
 read live, sightings a second, stickers per sighting on the top and the side, still moments (at
 least 0.1 s of still frames in a row) and the longest stretch of the solve without a sighting.
 
-Drills (default: every ``data/raw/*/drill_*.mp4``): moves right for each --tta, scored as
+Drills (default: every ``data/raw/2*/drill_*.mp4``): moves right for each --tta, scored as
 ``evaluate_drills.py`` scores moves read again. Stickers are scored against the truth of
 ``evaluate_facing.py``: the start state voted from the classical face reader's top readings
 through the known moves, the move times from the known moves aligned to the probabilities. On
@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from cache_turn_features import TEST, TILTED, drill_moves  # noqa: E402
+from cache_turn_features import TEST, TILTED, clip_name, drill_moves  # noqa: E402
 from evaluate_facing import MIN_AGREEMENT, build_truth, labels, true_moves  # noqa: E402
 
 from mlcube.analytics.solve import SolveRecord  # noqa: E402
@@ -141,7 +141,7 @@ def score_stickers(sightings, truth, sums: dict, calibration: dict, group: str, 
 
 
 def drills(args, reader: OfflineReader) -> None:
-    clips = args.clips or sorted(Path("data/raw").glob("*/drill_*.mp4"))
+    clips = args.clips or sorted(Path("data/raw").glob("2*/drill_*.mp4"))
     ttas = sorted(set(args.tta))
     moves = defaultdict(lambda: defaultdict(lambda: [0, 0]))  # group -> tta -> errors, moves
     stickers = defaultdict(lambda: defaultdict(float))  # (group, who) -> sums
@@ -149,7 +149,7 @@ def drills(args, reader: OfflineReader) -> None:
     spent = frames = 0.0
     result = {"clips": {}}
     for clip in clips:
-        name = clip.stem.removeprefix("drill_")
+        name = clip_name(clip)
         group = "test" if name in TEST else "tune"
         drill = load_drill(clip)
         facing = FacingTracker(None, SolverView("overhead"), None, facelets=True)
