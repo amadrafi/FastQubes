@@ -7,13 +7,18 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prototype": "vite --config prototype/vite.config.ts",
+    "prototype:build": "tsc --noEmit -p prototype && vite build --config prototype/vite.config.ts",
+    "prototype:preview": "vite preview --config prototype/vite.config.ts",
+    "prototype:window": "swift prototype/window/main.swift"
   },
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@base-ui/react": "^1.10.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
