@@ -2,8 +2,7 @@
 // (docs/design/ui-refresh.md): one progress for the whole job, the moments of a reconstruction worth
 // checking, and a video that starts with the inspection. Solves show the moves as read until then.
 
-import type { HealStatus, Snapshot, Summary } from '../src/types';
-import type { FilmedDetail } from './playback/solve-model';
+import type { Detail, HealStatus, Snapshot, Summary } from '../src/types';
 
 export type Ending = 'sure' | 'doubts' | 'failed';
 export const demo = { ends: 'doubts' as Ending }; // most real ones have doubtful moments
@@ -11,7 +10,7 @@ export const demo = { ends: 'doubts' as Ending }; // most real ones have doubtfu
 const ended = new Map<string, Ending>();
 const STATUS: Record<Ending, HealStatus> = { sure: 'verified', doubts: 'unsure', failed: 'failed' };
 const DONE: (HealStatus | null)[] = ['verified', 'unsure', 'failed'];
-const films = new Map<string, FilmedDetail>(); // the moves as they really were: what the "video" shows
+const films = new Map<string, Detail>(); // the moves as they really were: what the "video" shows
 export const filmed = (id: string) => films.get(id);
 let current: string | null = null;
 
@@ -30,14 +29,14 @@ function progress(snap: Snapshot): Snapshot {
   return { ...snap, queue: { ...q, progress: { ...p, step, overall, left: Math.max(0, 32 - p.elapsed), text: '' } } };
 }
 
-function summary<T extends Summary | FilmedDetail>(s: T): T {
+function summary<T extends Summary | Detail>(s: T): T {
   const end = ended.get(s.id);
   if (!end || !DONE.includes(s.status) || (s.solved === false && end !== 'failed')) return s;
   return { ...s, status: STATUS[end], healed: end !== 'failed', solved: end !== 'failed' };
 }
 
 /** Three moments, spread over the solve. */
-function doubts(moves: FilmedDetail['moves']): [number, number][] {
+function doubts(moves: Detail['moves']): [number, number][] {
   if (moves.length < 12) return [];
   return [0.16, 0.5, 0.83].map((share, i) => {
     const k = Math.floor(share * moves.length);
@@ -45,7 +44,7 @@ function doubts(moves: FilmedDetail['moves']): [number, number][] {
   });
 }
 
-function detail(raw: FilmedDetail): FilmedDetail {
+function detail(raw: Detail): Detail {
   films.set(raw.id, raw);
   let d = summary(raw);
   const inspection = d.record?.inspection;

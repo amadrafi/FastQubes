@@ -8,8 +8,8 @@ import { PALETTE } from '../src/cube3d';
 import { fmtNum } from '../src/format';
 import { get, sessionId, useStore } from '../src/store';
 import type { Analytics, CaseKind } from '../src/types';
-import type { Player } from './playback/player';
-import type { SolveModel } from './playback/solve-model';
+import type { Player } from '../src/player';
+import type { SolveModel } from '../src/solve-model';
 import { css } from './ui';
 
 export const secs = (x: number | null | undefined) => fmtNum(x, 2);

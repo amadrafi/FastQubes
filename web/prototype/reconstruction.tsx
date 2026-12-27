@@ -7,14 +7,14 @@ import { healSolve } from '../src/actions';
 import { Icon } from '../src/components/bits';
 import { type HealAction, healAction, pct, place, type QueueInfo, queueInfo, roughly, sentence } from '../src/format';
 import { useStore } from '../src/store';
-import type { Step } from '../src/types';
+import type { Detail, Step } from '../src/types';
 import { type Moment, momentsOf, setMark, useMarks } from './marks';
-import type { Player } from './playback/player';
-import type { FilmedDetail, SolveModel } from './playback/solve-model';
+import type { Player } from '../src/player';
+import type { SolveModel } from '../src/solve-model';
 import { css } from './ui';
 
 export function Reconstruction({ detail: d, player, model, check, setCheck }: {
-  detail: FilmedDetail; player: Player; model: SolveModel; check: number | null; setCheck: (at: number | null) => void;
+  detail: Detail; player: Player; model: SolveModel; check: number | null; setCheck: (at: number | null) => void;
 }) {
   const info = useStore((s) => queueInfo(s.snap?.queue, d.id));
   const moments = momentsOf(d, useMarks());
@@ -43,7 +43,7 @@ export function Reconstruction({ detail: d, player, model, check, setCheck }: {
 }
 
 /** Whether there is an answer to show: one that was found and taken, or moves read right as they were. */
-const kept = (d: FilmedDetail) => d.record?.healing?.status !== 'failed' && (d.healed || !!d.outcome?.solved);
+const kept = (d: Detail) => d.record?.healing?.status !== 'failed' && (d.healed || !!d.outcome?.solved);
 
 function Action({ id, does, main }: { id: string; does: HealAction; main: boolean }) {
   const [asked, setAsked] = useState(false);
@@ -88,7 +88,7 @@ function Working({ info }: { info: Extract<QueueInfo, { kind: 'current' }> }) {
 
 // ---- done, and checking it ------------------------------------------------------------------------------
 
-function Done({ d, moments, act, start }: { d: FilmedDetail; moments: Moment[]; act: ReactNode; start: () => void }) {
+function Done({ d, moments, act, start }: { d: Detail; moments: Moment[]; act: ReactNode; start: () => void }) {
   const open = moments.filter((m) => !m.mark).length, wrong = moments.filter((m) => m.mark === 'wrong').length;
   const fixes = (d.changes || []).filter((c) => c.kind !== 'kept').length;
   const found = fixes ? `${fixes} ${fixes === 1 ? 'move' : 'moves'} found or corrected.` : 'The moves as read were right.';

@@ -2,7 +2,7 @@
 // would save it with the solve (docs/design/ui-refresh.md).
 
 import { useSyncExternalStore } from 'react';
-import type { FilmedDetail } from './playback/solve-model';
+import type { Detail } from '../src/types';
 
 export type Mark = 'right' | 'wrong';
 export interface Moment { key: string; from: number; to: number; first: number; last: number; mark: Mark | null } // first..last: its moves
@@ -31,7 +31,7 @@ export function setMark(key: string, mark: Mark | null) {
 }
 
 /** The moments to look at, in order: the time spans of `healing.verification.unsure`. */
-export function momentsOf(d: FilmedDetail, said: Record<string, Mark>): Moment[] {
+export function momentsOf(d: Detail, said: Record<string, Mark>): Moment[] {
   const spans = d.record?.healing?.verification?.unsure;
   if (!Array.isArray(spans)) return [];
   return (spans as [number, number][]).flatMap(([from, to]) => {

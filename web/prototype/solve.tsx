@@ -9,13 +9,13 @@ import { fmt, fmtNum, fmtResult } from '../src/format';
 import { page } from '../src/keys';
 
 import { neighbours, session, useStore } from '../src/store';
-import type { Player as PagePlayer } from '../src/player';
 import { DeskVideo } from './desk';
 import { filmed } from './fake';
 import { shine } from './light';
 import { type Moment, momentsOf, useMarks } from './marks';
-import { Player, SPEEDS } from './playback/player';
-import { type FilmedDetail as Detail, hasDiff, type List, type ShownMove, SolveModel } from './playback/solve-model';
+import { Player, SPEEDS } from '../src/player';
+import type { Detail } from '../src/types';
+import { hasDiff, type List, type ShownMove, SolveModel } from '../src/solve-model';
 import { Reconstruction } from './reconstruction';
 import { Stages } from './stages';
 import { PenaltyControl } from './timer';
@@ -56,7 +56,7 @@ function Solve({ detail: d }: { detail: Detail }) {
   }, [d.healed]);
   useLayoutEffect(() => player.setModel(model), [player, model]);
   useEffect(() => {
-    page.player = player as unknown as PagePlayer; // the same, a little newer
+    page.player = player;
     const stop = player.start();
     return () => {
       stop();

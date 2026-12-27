@@ -149,6 +149,4 @@ prototype a case need not match the cube beside it.
 5. The solve page, with stages and checking; the marks in the engine.
 6. Analytics, then the old styles go.
 
-`web/prototype/playback/` holds copies of `player.ts` and `solve-model.ts` from the branch `playback-inspection` (the
-inspection on the timeline, the video from its start). Delete them once that is in `main`. The videos in the prototype
-are drawn (`desk.ts`), not filmed.
+The videos in the prototype are drawn (`desk.ts`), not filmed; they start with the inspection, as the real ones do.
