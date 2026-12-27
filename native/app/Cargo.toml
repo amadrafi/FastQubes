@@ -1,6 +1,6 @@
 [package]
 name = "fastqubes-app"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2021"
 rust-version = "1.93"
 resolver = "3" # versions of the dependencies that this Rust can build
