@@ -7,7 +7,6 @@ import { Cube3D } from '../cube3d';
 import { fmt, fmtNum, fmtResult } from '../format';
 import { page } from '../keys';
 import { neighbours, session, useStore } from '../store';
-import { shine } from '../light';
 import { Player, SPEEDS } from '../player';
 import type { Detail, Moment, StartCheck } from '../types';
 import { hasDiff, INSPECTION, type List, type ShownMove, SolveModel } from '../solve-model';
@@ -59,10 +58,6 @@ function Solve({ detail: d, onDetail }: { detail: Detail; onDetail: (d: Detail) 
       page.player = null;
     };
   }, [player]);
-  const face = model.states[current + 1]?.slice(0, 9);
-  useEffect(() => {
-    if (face) shine(face, { ms: playing ? 160 : 420 });
-  }, [face, playing]);
   player.onToggleList = () => diff && setList(list === 'moves' ? 'read' : 'moves');
   const stage = before ? -1 : model.stageOf(current);
   return (

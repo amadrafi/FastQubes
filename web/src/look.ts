@@ -22,7 +22,6 @@ export function applyLook(next: Partial<Look> = {}) {
   d.theme = look.theme !== 'system' ? look.theme : dark && !dark.matches ? 'light' : 'dark';
   d.glass = !look.glass || solid?.matches ? 'solid' : native ? 'native' : 'css';
   d.motion = reduced() ? 'reduced' : 'full';
-  dispatchEvent(new Event('look'));
   const tell = `fastqubes:look-${look.theme}-${d.theme}`;
   if (window.FASTQUBES_APP && tell !== told) location.href = told = tell; // for the window's own top (main.rs); nothing opens
 }

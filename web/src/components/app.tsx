@@ -1,4 +1,4 @@
-// The page's frame: the light, the rail, and the screens with the way between them.
+// The page's frame: the rail, and the screens with the way between them.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -8,10 +8,9 @@ import type { Detail } from '../types';
 import { Welcome } from './welcome';
 import { AnalyticsPage } from './analytics-page';
 import { Dialogs, Toasts } from './dialogs';
-import { shine } from '../light';
 import { applyLook, reduced } from '../look';
 import { useLateFocus } from '../late';
-import { useBest, useMoments } from '../moments';
+import { useMoments } from '../moments';
 import { Rail } from './rail';
 import { SolvePage } from './solve-page';
 import { loadAnalytics } from './stages';
@@ -26,7 +25,6 @@ export function App() {
   useMoments();
   return (
     <Tips delay={500}>
-      <Light />
       {ask ? <Welcome /> : <Screens />}
       {lost && <div className="conn glass">Reconnecting to the timer…</div>}
       <Dialogs />
@@ -54,28 +52,6 @@ function useBody() {
     document.body.classList.toggle('focus', focus);
     document.body.style.setProperty('--hold', `${hold}s`);
   }, [phase, display, focus, hold]);
-}
-
-// ---- the light -------------------------------------------------------------------------------------
-
-/** Red while holding, green when ready, a yellow wave for a new best; else the scramble's top face.
- * The solve page lights itself, from the cube it replays. */
-function Light() {
-  const phase = useStore(phaseOf);
-  const face = useStore((s) => s.snap?.scramble?.state?.slice(0, 9));
-  const timer = useStore((s) => s.route.view !== 'solve');
-  const best = useBest();
-  useEffect(() => {
-    if (!timer || !face) return;
-    if (phase === 'holding') return shine('RRRRRRRRR', { ms: 90 });
-    if (phase === 'ready') return shine('FFFFFFFFF', { ms: 60 });
-    if (phase === 'running') return; // it goes out by itself (app.css); nothing is painted
-    if (!best) return shine(face, { ms: 420, wave: 50 });
-    shine('DDDDDDDDD', { ms: 260, wave: 90 });
-    const back = setTimeout(() => shine(face, { ms: 700, wave: 90 }), 2600);
-    return () => clearTimeout(back);
-  }, [timer, phase, face, best]);
-  return null;
 }
 
 // ---- the screens -----------------------------------------------------------------------------------
