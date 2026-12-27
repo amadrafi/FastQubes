@@ -83,7 +83,7 @@ from mlcube.moves.turns import TimedMove
 from mlcube.moves.view import SolverView
 from mlcube.state.cube import _MOVE_AXES, FACES, SOLVED, apply_move, apply_sequence, is_solved
 
-VERSION = "4.1"  # changes whenever healing's answers may change: solves are healed again
+VERSION = "4.2"  # changes whenever healing's answers may change: solves are healed again
 NONE = N_MOVES  # "no move" as the previous move (the start)
 SPREAD = 0.03  # seconds added to each side of a heard move's frames (as ``reader`` does)
 TRUST = 0.7  # confidence from which the healed moves are better than the heard ones
@@ -383,7 +383,8 @@ def slots_from_moves(moves: list[TimedMove], view: SolverView, s: Settings) -> l
 
 _UP = np.array([h.up for h in HOLDS])
 # Facelets (as held) whose colours are used: the top face and the side towards the camera (B as
-# held, from above). Other sides' readings were wrong more often than right on drills.
+# held, from above). Other sides' readings were wrong more often than right on drills, until the
+# cube's pose was used (``moves.stickers``): from such traces every sticker counts.
 READ = np.r_[0:9, 45:54]
 _GROUP = np.where(np.arange(54) < 9, 0, 1)  # 0: top, 1: side
 # How often a checkpoint's sticker shows the colour read, fitted on the training drills' still
@@ -488,7 +489,11 @@ def _robust(logp: np.ndarray, floor: float) -> np.ndarray:
 
 def _quiet(trace: SolveTrace, s: Settings) -> np.ndarray:
     """(sightings,) whether nothing turned near each sighting: the reader saw no move, and the
-    picture barely changed when the trace says how much it changed."""
+    picture barely changed when the trace says how much it changed. Stickers read through the
+    cube's pose were still already (``moves.stickers``): whatever the reader made of the moves
+    around them, they stand."""
+    if trace.stickers == "pose":
+        return np.ones(len(trace.sightings), bool)
     t = np.asarray(trace.times, float)
     nonblank = 1 - np.asarray(trace.probs, float)[:, BLANK]
     motion = None if trace.motion is None else np.asarray(trace.motion, float)
@@ -509,12 +514,12 @@ def _quiet(trace: SolveTrace, s: Settings) -> np.ndarray:
     return out
 
 
-def _reading(x: Sighting) -> tuple[np.ndarray, np.ndarray] | None:
-    """(facelets seen, (V, 6) log-probabilities) of one sighting: the facelets of ``READ``
+def _reading(x: Sighting, use: np.ndarray = READ) -> tuple[np.ndarray, np.ndarray] | None:
+    """(facelets seen, (V, 6) log-probabilities) of one sighting: the facelets of ``use``
     that were read (not left uniform as maybe on the move)."""
     if x.facelets is not None:
         lp = np.asarray(x.facelets, float)
-        rows = READ[np.isfinite(lp[READ]).all(1)]
+        rows = use[np.isfinite(lp[use]).all(1)]
     elif x.up_logp is not None:
         lp, rows = np.asarray(x.up_logp, float), np.arange(9)
     else:
@@ -538,11 +543,13 @@ def checkpoints(trace: SolveTrace, slots: list[Slot], s: Settings) -> list[Check
     face alike. Each sticker's reading is calibrated (``sticker_odds``): how many sightings
     agree, and how sure they were. A checkpoint with firm stickers is clear."""
     quiet = _quiet(trace, s)
+    posed = trace.stickers == "pose"  # the video's colours, whichever way the moves were read
+    use, source = (np.arange(54), "video") if posed else (READ, trace.source)
     marks = np.array([(sl.start, sl.end) for sl in slots]).reshape(-1, 2)
     groups: list[list] = []
     last = None
     for x, ok in zip(trace.sightings, quiet, strict=True):
-        r = _reading(x) if ok else None
+        r = _reading(x, use) if ok else None
         if r is None:
             continue
         on_top = r[0] < 9
@@ -573,7 +580,7 @@ def checkpoints(trace: SolveTrace, slots: list[Slot], s: Settings) -> list[Check
         p /= p.sum(1, keepdims=True)
         best = p.argmax(1)
         agree = votes[np.arange(len(rows)), best]
-        q = sticker_odds(trace.source, _GROUP[rows], agree, p.max(1))
+        q = sticker_odds(source, _GROUP[rows], agree, p.max(1))
         logl = np.repeat(np.log((1 - q) / 5)[:, None], 7, 1)
         logl[np.arange(len(rows)), best] = np.log(q)
         logl += LOG6
@@ -2563,6 +2570,11 @@ def _joined(moves: list[tuple[int, float, float]]) -> list[tuple[int, float, flo
     return out
 
 
+def _view(record: SolveRecord, trace: SolveTrace | None) -> SolverView:
+    """How the camera saw the solve: as its video shows, else as the person set it."""
+    return SolverView((trace.view if trace is not None else "") or record.view)
+
+
 def _prepare(record: SolveRecord, trace: SolveTrace | None, s: Settings, target: str | None,
              seen: str | None = None):  # fmt: skip
     """What a search needs, or None when there is nothing to heal from."""
@@ -2574,8 +2586,8 @@ def _prepare(record: SolveRecord, trace: SolveTrace | None, s: Settings, target:
         unknown = None if seen is None else cfop.unknown_stickers(record.start_state, seen)
     except ValueError:
         return None
-    view = SolverView(record.view)
     traced = trace is not None and len(trace.probs) > 0
+    view = _view(record, trace)
     mended = None
     if traced:
         slots = slots_from_trace(trace, view, s)
@@ -2915,10 +2927,49 @@ def heal(
               "seconds": round(clock.perf_counter() - t0, 2)}  # fmt: skip
     hold = str(HOLDS[search.start_hold(edges)])
     note = _note(verified, confidence, fixes, True)
+    if traced and trace.stickers == "pose":
+        stats["explained"] = round(explained(record, trace, moves, hold), 3)
     if search.mended:
         note += f"; scrambled otherwise than shown ({search.mended})"
     return Healing(moves, float(confidence), True, note, changes, None, hold, stats, verified,
                    verification, rivals)  # fmt: skip
+
+
+def explained(record: SolveRecord, trace: SolveTrace, moves: list[TimedMove],
+              hold: Hold | str | None) -> float:  # fmt: skip
+    """The share of the solve's still pictures (``trace.sightings`` read through the cube's pose)
+    whose every sticker the moves account for: some hold of the cube as it is then, or a move
+    earlier or later (their times are rough), shows them all. Says which of two answers fits the
+    video better where both are unsure: ``confidence`` only weighs an answer against its rivals."""
+    hold = Hold.parse(hold) if isinstance(hold, str) else hold or Hold()
+    state = hold.orient(record.start_state)
+    states = [state]
+    for m in moves:
+        state = apply_move(state, m.move)
+        states.append(state)
+    # (moves + 1, 24, 54): the colours of each state in every hold
+    colours = np.array([[FACES.index(c) for c in x] for x in states])[:, _every_hold()]
+    middle = np.array([(m.start + m.end) / 2 for m in moves])
+    first = moves[0].start if moves else -math.inf
+    last = moves[-1].end if moves else math.inf
+    right = []
+    for x in trace.sightings:
+        if x.facelets is None or not first < x.time < last:
+            continue
+        at = np.flatnonzero(np.isfinite(x.facelets[:, 0]))
+        done = int(np.searchsorted(middle, x.time, "right"))
+        near = colours[max(done - 1, 0) : done + 2][:, :, at]
+        right.append(bool((near == x.facelets[at].argmax(1)).all(2).any()))
+    return float(np.mean(right)) if right else 0.0
+
+
+@cache
+def _every_hold() -> np.ndarray:
+    """(24, 54): for each way to hold a cube, which facelet comes to each place."""
+    plain = "".join(chr(256 + i) for i in range(54))
+    turned = [apply_sequence(apply_sequence(plain, a), b)
+              for a in ("", "x", "x2", "x'", "z", "z'") for b in ("", "y", "y2", "y'")]  # fmt: skip
+    return np.array([[ord(c) - 256 for c in x] for x in turned])
 
 
 def _unsolved(search: _Search, record: SolveRecord, stats: dict, t0: float) -> Healing:
@@ -2983,7 +3034,7 @@ def verify(
     end = apply_sequence(held, [m.move for m in moves])
     out["solves"] = is_solved(end) if target is None else Hold.of(end).orient(target) == end
     if trace is not None and len(trace.probs):
-        points = [p for p in checkpoints(trace, slots_from_trace(trace, SolverView(record.view), s),
+        points = [p for p in checkpoints(trace, slots_from_trace(trace, _view(record, trace), s),
                                          s) if p.clear]  # fmt: skip
         known = apply_sequence(seen, hold.rotations) if seen is not None else None
         bad, state, k = 0, held, 0

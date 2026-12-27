@@ -156,8 +156,9 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   People read "Reconstruct" for healing (page, Settings, landing page, notes); code, API and files say heal.
   Healing runs when asked at the top of the solve page or on a solve in the rail (Reconstruct, Retry, Stop: `POST /api/solves/<id>/heal`) or for every
   new solve (setting `heal_mode`: null until the page's `welcome.tsx` has asked) through
-  `ui/healer.py` `HealQueue` (first asked first, one worker process; removing a solve kills its worker). A heal
-  that does not solve from the video tries the live reading; a Retry (failed or unsure) also tries
+  `ui/healer.py` `HealQueue` (first asked first, one worker process; removing a solve kills its worker). A solve
+  is healed from the video's moves and from the live ones, both with the video's stickers, and the answer that
+  explains more of the video is kept (`heal.explained`); if neither solves, from the live reading alone; a Retry (failed or unsure) also tries
   `healer.RETRIES`; of an unsure solve it keeps a verified result, else the surest.
 - **Turn pipeline** (`moves/reader.py` is what the app calls; `cube_app.py` uses the newest models by default):
   `moves/turn_model.py` (`TurnModel`: 160 px crops of the current frame and 33 / 67 ms earlier, YOLO11n backbone; call it
@@ -181,6 +182,8 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   looks (the cube turned to see a back slot and back) are ignored, mis-scrambles mended from inspection colours, D, B and
   y missed far more often than other turns (the camera hardly sees them), and long silent gaps may hold whole stages
   (`docs/design/healing-v2.md`, "v4", "v4.1"). Simulated solves miss like real ones with `fake_trace(hidden=HIDDEN)`.
+  A video read again gives every sticker in view through the cube's fitted pose (`moves/stickers.py`,
+  `docs/design/sticker-pose.md`), and which view the camera really had (`trace.view`).
   A video with a short hole is filled from the live trace (`healer.patched`). A heal is
   ~10-40 s and ~2 GB. Its inner loops are in Rust (`native/heal`, reached through `mlcube/fast.py`): same sums, same
   order, so the same bits as the numpy code beside them, which is the reference (`MLCUBE_HEAL=python`,

@@ -198,9 +198,11 @@ Healing (`docs/design/healing-v2.md`): `TimerApp(queue=HealQueue)`; the snapshot
 A solve is healed when asked for (a heal takes minutes and ~2-3 GB): Reconstruct, at the top of the solve page and on a solve in the list under the pointer; Retry after `failed` or `unsure`, Reconstruct again when it was healed with older models (`heal_stale`). `healAction` (`web/src/format.ts`) says which, for both.
 With `heal_mode` `"auto"` each new solve is queued as it is saved, except a DNF; older solves are not.
 Asking queues it, first asked first; `queue.json` keeps what was asked across a restart (a
-version 1 file, filled by the app itself, is not taken). A heal whose video read again does not
-reach solved is healed again from the live reading (the bar starts again, "· from the live
-reading" in its text). A Retry heals as usual and, when that fails again, tries
+version 1 file, filled by the app itself, is not taken). A solve with a video is healed
+twice, from the moves read again from it and from those read live, both with the colours the video
+shows; the answer that explains more of the video is kept. When neither reaches solved it is
+healed from the live reading alone. Each time the bar starts again ("· from the live moves",
+"· from the live reading" in its text). A Retry heals as usual and, when that fails again, tries
 `ui.healer.RETRIES` in turn (healing 4.0's assumptions, video then live), with "try k of n" in the
 progress text; the same healing of the same trace gives the same answer. A Retry of an `unsure`
 solve makes every attempt until one is verified, else keeps the most confident. Each attempt reports

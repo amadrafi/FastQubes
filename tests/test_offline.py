@@ -25,7 +25,7 @@ from mlcube.moves.view import SolverView
 from mlcube.state.cube import FACES
 
 from .helpers import scrambled
-from .test_facing import _frame
+from .test_stickers import _picture, _pose
 
 VIEW = SolverView("overhead")
 
@@ -109,7 +109,8 @@ def solve(tmp_path_factory):
     0.5 s before the timer."""
     folder = tmp_path_factory.mktemp("solve")
     state = scrambled()
-    image, cube = _frame(Hold("D", "R").orient(state))
+    image, _, box = _picture(Hold("D", "R").orient(state), _pose(40, 5, 3))
+    cube = Cube(tuple(int(round(v)) for v in box)).detect(image)
     _video(folder / "solve_1.avi", [image] * 60)
     record = SolveRecord(start=100.5, end=101.5, start_state=state, view="overhead",
                          video="solve_1.avi", video_start=100.0)  # fmt: skip
@@ -185,27 +186,14 @@ def test_every_sticker_in_view_is_reported_as_held(solve, tmp_path):
     s = trace.sightings[-1]
     assert s.hold == Hold("D", "R")
     seen = np.flatnonzero(np.isfinite(s.facelets[:, 0]))
-    # The top, and of the back below it the two rows nearest the top (the third is held).
-    assert list(seen[:9]) == list(range(9))
-    assert set(seen[9:]) == set(range(45, 51))
+    assert list(seen[:9]) == list(range(9))  # the top, and of the back what shows below it
+    assert set(range(45, 48)) <= set(seen[9:]) <= set(range(45, 54))
     assert "".join(FACES[k] for k in s.facelets[seen].argmax(1)) == "".join(held[i] for i in seen)
     trace.save(tmp_path / "solve_1.video.npz")
     back = SolveTrace.load(tmp_path / "solve_1.video.npz")
-    assert back.source == "video" and back.tta == 1
+    assert back.source == "video" and back.tta == 1 and back.stickers == "pose"
+    assert back.view == ""  # as the record says
     assert np.allclose(back.sightings[-1].facelets, s.facelets, equal_nan=True, atol=1e-2)
-
-
-def test_a_frame_in_a_turn_gives_no_sighting(solve):
-    folder, record, cube = solve
-
-    class Turning(Turns):
-        def features(self, crops):
-            out = super().features(crops)
-            out[:, TURNING] = 9.0
-            return out
-
-    trace = reread(record, folder, tta=1, reader=OfflineReader(Cube(cube.box), Turning(), Still()))
-    assert len(trace.times) == 59 and trace.sightings == []
 
 
 def test_a_cube_lost_for_long_starts_a_new_stretch(solve):
@@ -222,28 +210,6 @@ def test_a_cube_lost_for_long_starts_a_new_stretch(solve):
 def test_a_solve_without_video_cannot_be_read_again():
     with pytest.raises(ValueError):
         reread(SolveRecord(), ".", reader=OfflineReader(object(), Turns(), Still()))
-
-
-def test_only_the_stickers_a_move_carries_are_unsettled_around_it():
-    n = 40
-    probs = np.zeros((n, N_TOKENS))
-    probs[:, 0] = 1.0
-    r, y = token_of("R", VIEW), token_of("y", VIEW)
-    probs[20, [0, r]] = 0.4, 0.6  # R written down at frame 20
-    feats = np.zeros((n, 1, 300), np.float16)
-    feats[:, 0, TURNING] = -9
-    scan = VideoPass(np.arange(n) / 60, np.zeros(n, int), feats, (0,), np.zeros(n, np.float32))
-    reader = OfflineReader(object(), Turns(), Still())
-    out = reader.unsettled(scan, probs, VIEW)
-    w = reader.STILL_NEAR
-    assert not out[: 20 - w].any() and not out[21 + w :].any()
-    near = out[20 - w : 21 + w]
-    assert (near == near[0]).all() and near[0].sum() == 20  # 12 on the faces about R, 8 on R
-    assert near[0][[2, 5, 8]].all() and not near[0][[0, 1, 3, 4, 6, 7]].any()  # U's R column
-    probs[30, [0, y]] = 0.4, 0.6  # a whole-cube turn carries all but the centres on its axis
-    assert reader.unsettled(scan, probs, VIEW)[30].sum() == 52
-    feats[5, 0, TURNING] = 9  # a layer out of line, no move near: anything may be moving
-    assert reader.unsettled(scan, probs, VIEW)[5].all()
 
 
 def test_the_models_are_looked_for_where_the_app_has_them(tmp_path):

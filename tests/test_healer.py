@@ -17,6 +17,7 @@ from mlcube.analytics.solve import SolveRecord
 from mlcube.analytics.trace import SolveTrace
 from mlcube.moves import heal as heal_module
 from mlcube.moves.heal import Healing, Settings
+from mlcube.moves.hold import Sighting
 from mlcube.moves.notation import parse_sequence
 from mlcube.moves.turns import TimedMove
 from mlcube.state.cube import SOLVED
@@ -114,6 +115,15 @@ def _trace(n=120, models="turn_v6 + seq_v4", features=True):
     return SolveTrace(np.arange(n) / 60.0, probs, x, models=models)
 
 
+def _video_trace(models="turn_v6 + seq_v4 tta", view="", n=120) -> SolveTrace:
+    """A trace read again from the video, with every sticker in view (``moves.stickers``)."""
+    trace = _trace(n, models)
+    trace.source, trace.stickers, trace.view = "video", "pose", view
+    up = np.log(np.full((9, 6), 1 / 6))
+    trace.sightings = [Sighting(1.0, np.full(24, -np.log(24)), up)]
+    return trace
+
+
 def _tiny_sequence_model(path: Path, n_in: int = 8) -> None:
     import torch
 
@@ -206,6 +216,48 @@ def test_a_video_that_does_not_heal_is_healed_again_from_the_live_trace(tmp_path
     assert out["healing"]["status"] == "failed"
 
 
+def test_both_readings_of_the_moves_are_healed_with_the_videos_stickers(tmp_path, monkeypatch):
+    record = SolveRecord(MOVES, start_state=SOLVED, view="facing")
+    path = SolveHistory(tmp_path).add(record, _trace())
+    _video_trace(view="overhead").save(video_trace_path(path))
+    seen, results = [], {}
+
+    def fake_heal(record, trace, settings=None, **kw):
+        key = ("video" if "tta" in trace.models else "live", trace.stickers)
+        seen.append(key)
+        if trace.stickers:
+            assert trace.view == "overhead" and len(trace.sightings) == 1
+        confidence, solves = results.get(key, (0.0, False))
+        return Healing(record.moves, confidence, solves, "note")
+
+    monkeypatch.setattr(heal_module, "heal", fake_heal)
+
+    def run(video, live, **kw):
+        seen.clear()
+        results.update({("video", "pose"): video, ("live", "pose"): live})
+        return healer.heal_stage(str(path), MODELS, **kw)["healing"]
+
+    # the surer of the two is kept, and nothing else is tried
+    info = run((0.2, True), (0.6, True))
+    assert seen == [("video", "pose"), ("live", "pose")]
+    assert info["confidence"] == 0.6 and info["source"] == "live" and info["note"] == "note"
+    info = run((0.6, True), (0.6, True), retry=True)  # a retry after a failure: the same
+    assert len(seen) == 2 and info["source"] == "video"
+    # one that explains more of the video goes before one that only beats its rivals
+    explains = iter((0.95, 0.88))
+
+    def explaining(record, trace, settings=None, **kw):
+        share = next(explains)
+        return Healing(record.moves, 1 - share, True, "note", stats={"explained": share})
+
+    monkeypatch.setattr(heal_module, "heal", explaining)
+    assert healer.heal_stage(str(path), MODELS)["healing"]["source"] == "video"
+    monkeypatch.setattr(heal_module, "heal", fake_heal)
+    # neither solves: the live reading alone, with the colours seen live
+    info = run((0.0, False), (0.0, False))
+    assert seen[2:] == [("live", "")] and info["status"] == "failed"
+
+
 def test_a_live_trace_is_read_again_by_a_new_sequence_model(tmp_path):
     _tiny_sequence_model(tmp_path / "seq_v9.pt")
     path = SolveHistory(tmp_path).add(SolveRecord(MOVES, start_state=SOLVED), _trace())
@@ -251,7 +303,7 @@ class Stages:
         self.ran.append(("reading", Path(path).stem))
         if self.fail_read:
             raise RuntimeError("no frames")
-        _trace(models=models.reading).save(video_trace_path(Path(path)))
+        _video_trace(models=models.reading).save(video_trace_path(Path(path)))
         return {"frames": 40}
 
     def heal(self, path, models, note=None, retry=False):
@@ -318,7 +370,7 @@ def test_a_solve_with_video_is_read_again_then_healed(tmp_path):
 def test_a_slow_cameras_video_is_read_again_if_it_was_read_off_the_clock(tmp_path):
     sid, stages = _solve(tmp_path, "20261219_100000", video=True), Stages()
     queue = _queue(tmp_path, stages)
-    old = _trace(models=MODELS.reading)
+    old = _video_trace(models=MODELS.reading)
     old.times = np.arange(120) / 30
     old.save(video_trace_path(tmp_path / f"{sid}.json"))
     queue.add(sid)
@@ -327,6 +379,15 @@ def test_a_slow_cameras_video_is_read_again_if_it_was_read_off_the_clock(tmp_pat
     queue.add(sid)  # now it is on the clock: once is enough
     _drain(queue)
     assert stages.ran[2:] == [("healing", sid)]
+
+
+def test_a_video_read_before_the_stickers_went_through_the_pose_is_read_again(tmp_path):
+    sid, stages = _solve(tmp_path, "20261219_100000", video=True), Stages()
+    queue = _queue(tmp_path, stages)
+    _trace(models=MODELS.reading).save(video_trace_path(tmp_path / f"{sid}.json"))
+    queue.add(sid)
+    _drain(queue)
+    assert stages.ran == [("reading", sid), ("healing", sid)]
 
 
 def test_a_failed_reading_still_heals_and_a_failed_healing_says_so(tmp_path):

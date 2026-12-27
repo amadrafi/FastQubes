@@ -95,7 +95,8 @@ def clip_of(path: Path, record: SolveRecord, test: bool) -> dict | str:
         return "no features"
     trace, source = got
     t = np.asarray(trace.times, float)
-    view = SolverView(record.view)
+    seen_as = trace.view or record.view
+    view = SolverView(seen_as)
     inside = [m for m in record.healed if t[0] - 0.1 <= (m.start + m.end) / 2 <= t[-1] + 0.1]
     if len(record.healed) - len(inside) > OUTSIDE or not inside:
         return "healed moves outside the trace"
@@ -110,7 +111,7 @@ def clip_of(path: Path, record: SolveRecord, test: bool) -> dict | str:
         "clip": str(path),
         "model": trace.models,
         "source": source,
-        "view": record.view,
+        "view": seen_as,
         "healing_models": (record.healing or {}).get("models", ""),
     }
 
