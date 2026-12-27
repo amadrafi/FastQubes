@@ -140,6 +140,8 @@ class Settings:
     # -- checkpoints
     quiet: float = 0.15  # most non-blank near a sighting that still counts as still
     quiet_window: float = 0.07  # seconds each side of a sighting that must be still
+    # stickers read through the pose too only where the reader heard nothing and little changed
+    calm: bool = False
     cluster_gap: float = 0.35  # seconds: sightings further apart are separate checkpoints
     hold_floor: float = 0.05
     # chance that a checkpoint's colours show its state, by sightings (6+, 3-5, 1-2): on the
@@ -492,7 +494,7 @@ def _quiet(trace: SolveTrace, s: Settings) -> np.ndarray:
     picture barely changed when the trace says how much it changed. Stickers read through the
     cube's pose were still already (``moves.stickers``): whatever the reader made of the moves
     around them, they stand."""
-    if trace.stickers == "pose":
+    if trace.stickers == "pose" and not s.calm:
         return np.ones(len(trace.sightings), bool)
     t = np.asarray(trace.times, float)
     nonblank = 1 - np.asarray(trace.probs, float)[:, BLANK]

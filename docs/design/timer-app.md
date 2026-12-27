@@ -200,7 +200,8 @@ With `heal_mode` `"auto"` each new solve is queued as it is saved, except a DNF;
 Asking queues it, first asked first; `queue.json` keeps what was asked across a restart (a
 version 1 file, filled by the app itself, is not taken). A solve with a video is healed
 twice, from the moves read again from it and from those read live, both with the colours the video
-shows; the answer that explains more of the video is kept. When neither reaches solved it is
+shows; when neither explains 97% of the video, in two more ways (`ui.healer.OTHERWISE`). The answer
+that explains most of the video is kept. When none reaches solved it is
 healed from the live reading alone. Each time the bar starts again ("· from the live moves",
 "· from the live reading" in its text). A Retry heals as usual and, when that fails again, tries
 `ui.healer.RETRIES` in turn (healing 4.0's assumptions, video then live), with "try k of n" in the

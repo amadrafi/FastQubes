@@ -67,6 +67,13 @@ RETRIES: tuple[tuple[str, dict], ...] = (
     ("healing 4.0's assumptions", {"hidden": 1.0, "chain": False, "dark": 1e9,
                                    "cross_auto": False, "look": 0.0}),
 )  # fmt: skip
+# With the video's stickers (``moves.stickers``): an answer that explains less than ``FITS`` of the
+# still pictures may have gone wrong somewhere, so the solve is healed from the video in these ways
+# too. On the nine of 55 real solves explained worst (27 December 2026) the first explained as
+# much or more in all, the second made one of 0.85 one of 0.985; a search 3 to 4 times as wide
+# gained 0.01.
+FITS = 0.97
+OTHERWISE: tuple[tuple[str, dict], ...] = (*RETRIES, ("from calm pictures only", {"calm": True}))
 WAITING = ("queued", "reading", "healing")  # in the queue
 DONE = ("verified", "unsure", "failed")  # ``record.healing["status"]``
 NEW, AGAIN, OLD = 0, 1, 2  # priorities: a solve just made, one to heal again, an old one
@@ -382,16 +389,17 @@ def heal_stage(path: str, models: Models, note: str | None = None, retry: bool =
 
     With a video whose stickers were read (``moves.stickers``) the solve is healed twice, from the
     moves read again from it and from the moves as read live, against the same colours: each
-    hears some moves the other does not. The answer that explains more of the video is kept
-    (``_sureness``). When neither reaches solved the live trace is healed from alone, with the
-    colours seen live.
+    hears some moves the other does not. When the better answer explains less than ``FITS`` of
+    the video, or there is none, it is healed ``OTHERWISE`` too. The answer that explains most is
+    kept (``_sureness``). When none reaches solved, and for a video without stickers, the live
+    trace is healed from alone, with the colours seen live.
 
     ``retry`` (asked for after a failed healing): when that does not reach solved either, each
-    of ``RETRIES`` is tried the same way until one does. The same healing of the same trace gives
-    the same answer; these change what it assumes. A retry of an ``unsure`` solve looks for a
-    surer healing: every attempt is made until one is verified, else the most confident is kept
-    (the usual one when none beats it). Each attempt reports its progress afresh (``Progress``:
-    a new one restarts the bar)."""
+    of ``RETRIES`` is tried on what is left until one does. The same healing of the same trace
+    gives the same answer; these change what it assumes. A retry of an ``unsure`` solve looks for
+    a surer healing: every attempt is made until one is verified, else the best is kept (the
+    usual one when none beats it). Each attempt reports its progress afresh (``Progress``: a new
+    one restarts the bar)."""
     from mlcube.moves.heal import Settings, heal, learned_algorithms
 
     path = Path(path)
@@ -403,29 +411,33 @@ def heal_stage(path: str, models: Models, note: str | None = None, retry: bool =
         live = _live(path, record, models)
         both = with_stickers(live, trace)
     settings = Settings(learned=learned_algorithms(path.parent))
-    attempts = []  # (settings, what they are called, trace, its source, made after a solved one)
-    for name, changes in (("", {}), *(RETRIES if retry else ())):
-        chosen = replace(settings, **changes)
-        for what, source_of, one, always in (
-            ("", source, trace, False),
-            ("from the live moves", "live", both, True),
-            ("from the live reading", "live", live, False),
-        ):
-            if one is not None or not what:
-                called = " · ".join(x for x in (name, what) if x)
-                attempts.append((chosen, called, one, source_of, always))
-    usual = len(attempts) // (1 + len(RETRIES) if retry else 1)  # attempts of the usual healing
+    # (what it is called, what it changes in the settings, trace, its source, made when there is
+    # an answer already: "always", if it explains the video "poorly", or "never")
+    attempts = [("", {}, trace, source, "always")]
+    if both is not None:
+        attempts.append(("from the live moves", {}, both, "live", "always"))
+        attempts += [(name, changes, trace, source, "poorly") for name, changes in OTHERWISE]
+    if live is not None:
+        attempts.append(("from the live reading", {}, live, "live", "never"))
+    usual = len(attempts)
+    for name, changes in RETRIES if retry else ():
+        if both is None:
+            attempts.append((name, changes, trace, source, "never"))
+        for what, one in (("from the live moves", both), ("from the live reading", live)):
+            if one is not None:
+                attempts.append((f"{name} · {what}", changes, one, "live", "never"))
     surer = retry and (record.healing or {}).get("status") == "unsure"
 
     healing, healed_from, setting = None, source, None
-    for k, (chosen, name, attempt_trace, attempt_source, always) in enumerate(attempts):
-        done = _solves(healing) and not surer
-        if done and (not always or (k >= usual and setting is None)):
-            continue  # the other settings are for when the usual healing fails
+    for k, (name, changes, attempt_trace, attempt_source, again) in enumerate(attempts):
+        if _solves(healing) and not surer:
+            poor = _sureness(healing)[1] < FITS
+            if again == "never" or (again == "poorly" and not poor):
+                continue
         progress = progress_for(path, "healing")
         told = {} if progress is None else {"progress": _attempt(progress, k, len(attempts),
                                                                  name, retry)}  # fmt: skip
-        result = heal(record, attempt_trace, chosen, **told)
+        result = heal(record, attempt_trace, replace(settings, **changes), **told)
         if k == 0 or _sureness(result) > _sureness(healing):
             healing, healed_from = result, attempt_source
             setting = name if k >= usual else None

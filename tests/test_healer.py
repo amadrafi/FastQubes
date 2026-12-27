@@ -224,11 +224,14 @@ def test_both_readings_of_the_moves_are_healed_with_the_videos_stickers(tmp_path
 
     def fake_heal(record, trace, settings=None, **kw):
         key = ("video" if "tta" in trace.models else "live", trace.stickers)
+        if not settings.chain or settings.calm:
+            key = "calm" if settings.calm else "4.0"
         seen.append(key)
         if trace.stickers:
             assert trace.view == "overhead" and len(trace.sightings) == 1
-        confidence, solves = results.get(key, (0.0, False))
-        return Healing(record.moves, confidence, solves, "note")
+        shown, confidence = results.get(key, (None, 0.0))
+        stats = {} if shown is None else {"explained": shown}
+        return Healing(record.moves, confidence, shown is not None, "note", stats=stats)
 
     monkeypatch.setattr(heal_module, "heal", fake_heal)
 
@@ -237,25 +240,25 @@ def test_both_readings_of_the_moves_are_healed_with_the_videos_stickers(tmp_path
         results.update({("video", "pose"): video, ("live", "pose"): live})
         return healer.heal_stage(str(path), MODELS, **kw)["healing"]
 
-    # the surer of the two is kept, and nothing else is tried
-    info = run((0.2, True), (0.6, True))
-    assert seen == [("video", "pose"), ("live", "pose")]
-    assert info["confidence"] == 0.6 and info["source"] == "live" and info["note"] == "note"
-    info = run((0.6, True), (0.6, True), retry=True)  # a retry after a failure: the same
-    assert len(seen) == 2 and info["source"] == "video"
+    two = [("video", "pose"), ("live", "pose")]
+    # both explain the video: the surer is kept, and nothing else is tried
+    info = run((0.98, 0.2), (0.98, 0.6))
+    assert seen == two and info["source"] == "live"
+    assert info["confidence"] == 0.6 and info["note"] == "note"
     # one that explains more of the video goes before one that only beats its rivals
-    explains = iter((0.95, 0.88))
-
-    def explaining(record, trace, settings=None, **kw):
-        share = next(explains)
-        return Healing(record.moves, 1 - share, True, "note", stats={"explained": share})
-
-    monkeypatch.setattr(heal_module, "heal", explaining)
-    assert healer.heal_stage(str(path), MODELS)["healing"]["source"] == "video"
-    monkeypatch.setattr(heal_module, "heal", fake_heal)
-    # neither solves: the live reading alone, with the colours seen live
-    info = run((0.0, False), (0.0, False))
-    assert seen[2:] == [("live", "")] and info["status"] == "failed"
+    info = run((0.98, 0.1), (0.9, 0.8), retry=True)
+    assert seen == two and info["source"] == "video" and info["confidence"] == 0.1
+    # neither explains it well: healed otherwise too, until one does
+    results["4.0"], results["calm"] = (0.95, 0.3), (0.94, 0.9)
+    info = run((0.9, 0.1), (0.88, 0.1))
+    assert seen == [*two, "4.0", "calm"] and info["confidence"] == 0.3
+    results["4.0"] = (0.99, 0.3)
+    run((0.9, 0.1), (0.88, 0.1))
+    assert seen == [*two, "4.0"]
+    # none solves: the live reading alone, with the colours seen live
+    results.clear()
+    info = run((None, 0.0), (None, 0.0))
+    assert seen == [*two, "4.0", "calm", ("live", "")] and info["status"] == "failed"
 
 
 def test_a_live_trace_is_read_again_by_a_new_sequence_model(tmp_path):

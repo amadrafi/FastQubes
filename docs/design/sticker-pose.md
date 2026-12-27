@@ -38,7 +38,8 @@ video or the live reading.
   stickers, not only the top and the back. Older traces heal as before.
 - **`ui/healer.py`**: a solve is healed from the moves read from the video and from those read live, both
   against the video's stickers. The answer that explains more of the video's still pictures is kept
-  (`heal.explained`), then the surer one. Videos read by older versions are read again when
+  (`heal.explained`), then the surer one. When it explains less than 97% (`FITS`), the solve is healed two
+  ways more: with healing 4.0's assumptions, and from calm pictures only. Videos read by older versions are read again when
   Reconstruct or Retry is asked for.
 
 ## Measured
