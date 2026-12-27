@@ -12,7 +12,7 @@ from mlcube.moves.heal import Settings, canonical, heal, settled, spelling, veri
 from mlcube.moves.hold import Hold
 from mlcube.moves.notation import Move, invert_sequence, parse_sequence
 from mlcube.moves.turns import TimedMove
-from mlcube.state.cube import apply_sequence
+from mlcube.state.cube import FACES, apply_move, apply_sequence
 
 FAST = Settings(window=400, widest=2000, beam=400, passes=1)
 
@@ -503,3 +503,67 @@ def test_a_wider_pass_that_loses_the_solved_path_does_not_replace_it(monkeypatch
     search = Search()
     H._search(search, Settings(passes=2), H.clock.perf_counter())
     assert search.runs == 2 and search.restored == ("pass", 1)
+
+
+def test_stickers_read_through_the_pose_count_whatever_was_heard_beside_them(solve):
+    """Every side counts, and a doubt of the move model's does not take a clear picture away."""
+    trace = fake_trace(solve.moves, 0.0, np.random.default_rng(1))
+    held = solve.hold.orient(solve.start_state)
+    faces = np.full((54, 6), np.log(0.004))
+    faces[np.arange(54), [FACES.index(c) for c in held]] = np.log(0.98)
+    faces[27:45] = np.nan  # the bottom and the left are out of sight
+    t = float(trace.times[0]) + 0.1
+    trace.probs[:20] = 1 / trace.probs.shape[1]  # the model has no idea what happens here
+    trace.sightings = [H.Sighting(t, np.full(24, -np.log(24)), faces[:9], faces)] * 3
+    assert H.checkpoints(trace, [], H.Settings()) == []
+    trace.stickers = "pose"
+    (point,) = H.checkpoints(trace, [], H.Settings())
+    assert set(point.facelets) == set(range(27)) | set(range(45, 54))
+
+
+def test_an_answer_is_judged_by_the_pictures_it_explains(solve):
+    states = [solve.hold.orient(solve.start_state)]
+    for m in solve.moves:
+        states.append(apply_move(states[-1], m.move))
+    trace = fake_trace(solve.moves, 0.0, np.random.default_rng(1))
+    trace.sightings = []
+    for m, state in zip(solve.moves, states[1:], strict=True):
+        faces = np.full((54, 6), np.nan)
+        for f in (*range(9), *range(45, 51)):
+            faces[f] = np.log(0.004)
+            faces[f, FACES.index(state[f])] = np.log(0.98)
+        trace.sightings.append(H.Sighting(m.end - 1e-3, np.full(24, -np.log(24)), None, faces))
+    record = record_of(solve, solve.moves)
+    assert H.explained(record, trace, solve.moves, solve.hold) == 1.0
+    assert H.explained(record, trace, solve.moves, str(solve.hold)) == 1.0
+    k = len(solve.moves) // 2  # a turn left out half way: nothing fits from there on
+    k = next(i for i in range(k, len(solve.moves)) if solve.moves[i].move.base in "RLUDFB")
+    without = solve.moves[:k] + solve.moves[k + 1 :]
+    assert 0.3 < H.explained(record, trace, without, solve.hold) < 0.7
+
+
+def test_the_view_the_video_shows_goes_before_the_one_set_by_hand(solve):
+    trace = fake_trace(solve.moves, 0.0, np.random.default_rng(1))
+    record = replace(record_of(solve, solve.moves), view="facing")
+    assert H._view(record, trace).name == "facing" and H._view(record, None).name == "facing"
+    trace.view = "overhead"
+    assert H._view(record, trace).name == "overhead"
+
+
+def test_calm_leaves_out_what_was_seen_where_a_move_was_heard(solve):
+    trace = fake_trace(solve.moves, 0.0, np.random.default_rng(1))
+    held = solve.hold.orient(solve.start_state)
+    faces = np.full((54, 6), np.log(0.004))
+    faces[np.arange(54), [FACES.index(c) for c in held]] = np.log(0.98)
+    hold = np.full(24, -np.log(24))
+    first = (solve.moves[0].start + solve.moves[0].end) / 2
+    before = float(trace.times[0]) + 0.1
+    trace.sightings = [H.Sighting(t, hold, faces[:9], faces) for t in (before, first)]
+    trace.stickers = "pose"
+    record = record_of(solve, solve.moves)
+    points = {
+        calm: H._prepare(record, trace, Settings(calm=calm, stages=False), None)[0].points
+        for calm in (False, True)
+    }
+    assert sum(p.sightings for p in points[False]) == 2
+    assert [p.time for p in points[True]] == [pytest.approx(before)]

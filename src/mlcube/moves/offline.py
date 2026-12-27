@@ -8,11 +8,10 @@ read again afterwards in a queue, with no time limit, and so read better:
   through the sequence model on their own, its probabilities are mapped back to the moves of the
   plain crop (``tokens.d4_tokens``) and combined (``probabilities``: the mean of their logarithms,
   softened, as that scored the true moves best on drills the model had not seen).
-- Colours of every sticker in view on every frame, not 12 a second: the top face and the strip of
-  the side below it (``facing.FacingTracker`` with ``facelets``, the strip cut ``parallel``), in
-  ``Sighting.facelets``. Stickers that may be on the move are left out (``unsettled``): those a
-  move carries, around each move the sequence model writes down; and whole frames in which the
-  turn model sees a layer out of line with no move near, or the picture changes fast.
+- Colours of every sticker in view on every frame, not 12 a second (``moves.stickers``): the
+  cube's pose is fitted to the face seen best (``facing.look``) and the box, and every face
+  towards the camera is read through it, in ``Sighting.facelets``. Only stickers that look the
+  same for a moment are kept. The video also says which view the camera had (``trace.view``).
 - ``motion``: how much the cube's picture changed since the frame before (mean absolute
   difference of the two grey crops, cut with the same box, 0..1), for finding still moments.
 
@@ -37,7 +36,6 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from functools import cache
 from pathlib import Path
 
 import cv2
@@ -48,10 +46,10 @@ from mlcube.analytics.trace import SolveTrace
 from mlcube.capture.video import VideoFile
 from mlcube.detection.cube import CubeTracker
 from mlcube.moves.facing import FacingTracker, look
-from mlcube.moves.hold import Sighting
 from mlcube.moves.reader import SequenceReader
 from mlcube.moves.sequence import mix, on_clock
-from mlcube.moves.tokens import N_TOKENS, d4_tokens, move_of
+from mlcube.moves.stickers import Seen, see, sightings
+from mlcube.moves.tokens import d4_tokens
 from mlcube.moves.turn_model import (
     crop_square,
     d4_image,
@@ -60,7 +58,6 @@ from mlcube.moves.turn_model import (
     to_input,
 )
 from mlcube.moves.view import SolverView
-from mlcube.state.cube import apply_move
 from mlcube.web.paths import MODELS
 
 DETECTOR = MODELS / "cube_det_v4.mlpackage"
@@ -71,7 +68,6 @@ SEQUENCE_MODEL = MODELS / ("seq_v5.npz" if (MODELS / "seq_v5.npz").exists() else
 ORDER = (0, 3, 5, 6, 1, 2, 4, 7)
 TURNING = 256  # column of the turn model's "a layer is out of line" logit in its features
 MOTION_SIDE = 64  # px of the grey crops ``motion`` compares
-_CENTRES = [9 * f + 4 for f in range(6)]
 PROGRESS_FRAMES = 30  # frames between progress reports
 SCANNED = 0.9  # share of the progress for the pass over the frames; the rest: moves and colours
 
@@ -95,6 +91,7 @@ class VideoPass:
     frames: int = 0  # frames in the video
     seconds: float = 0.0  # time the pass took
     boxes: np.ndarray | None = None
+    seen: list[Seen | None] = field(default_factory=list)  # the whole cube around ``looks``
 
     @property
     def turning(self) -> np.ndarray:
@@ -127,6 +124,9 @@ def clocked(scan: VideoPass) -> VideoPass:
         if scan.looks
         else [],
         boxes=None if scan.boxes is None else mix(scan.boxes, rows),
+        seen=[scan.seen[j] if i == j else None for i, j in zip(a, b, strict=True)]
+        if scan.seen
+        else [],
     )
 
 
@@ -155,13 +155,6 @@ class OfflineReader:
 
     LOST = SequenceReader.LOST
     BATCH = 32  # frames per call of the turn model (times the versions)
-    # Which stickers may be on the move (``unsettled``). Chosen on the training drills: the top's
-    # stickers on every frame read 95% right, the settled ones 98.4%. Leaving out only what a move
-    # carries, not the whole frame, keeps 39 sightings a second of a real solve instead of 5.
-    STILL_TURNING = 0.5
-    STILL_MOVE = 0.3
-    STILL_NEAR = 8  # frames to either side whose moves count
-    STILL_MOTION = 0.08
     # How the versions' probabilities are combined, and softened: chosen on training drills left
     # out of sequence models trained without them (``train_sequence_model.py --folds``).
     MODE = "log"
@@ -209,6 +202,7 @@ class OfflineReader:
         tracker, recent = CubeTracker(), deque()
         cube, seen, segment, frames = None, -math.inf, -1, 0
         times, segments, motion, looks, boxes, feats, waiting = [], [], [], [], [], [], []
+        seen_all: list[Seen | None] = []
         started = time.perf_counter()
 
         def run():
@@ -256,6 +250,7 @@ class OfflineReader:
                 boxes.append(cube.box)
                 shown = look(image, det, facing.reader, parallel=True) if facing and det else None
                 looks.append(shown)
+                seen_all.append(see(image, shown, det.box) if shown is not None else None)
                 if len(waiting) >= self.BATCH * len(ks):
                     run()
         run()
@@ -273,6 +268,7 @@ class OfflineReader:
                 frames=frames,
                 seconds=time.perf_counter() - started,
                 boxes=np.array(boxes, float).reshape(-1, 4),
+                seen=seen_all,
             )
         )
 
@@ -314,45 +310,6 @@ class OfflineReader:
         p = np.exp(logp - logp.max(1, keepdims=True)) if len(logp) else np.exp(logp)
         return p / p.sum(1, keepdims=True)
 
-    # ------------------------------------------------------------------ the colours
-    def unsettled(self, scan: VideoPass, probs: np.ndarray, view: SolverView) -> np.ndarray:
-        """(n, 54) bool: the stickers (positions as held) that may be on the move in each frame.
-        The sequence model marks the middle of each move: the stickers a move carries count from
-        ``STILL_NEAR`` frames before a frame that writes it down with ``STILL_MOVE`` probability
-        to as many after (within one stretch). Every sticker counts where the turn model sees a
-        layer out of line and no move is near, and where the picture changes fast (``motion``)."""
-        n = len(scan.times)
-        hit = np.zeros((n, N_TOKENS - 1), bool)
-        w = self.STILL_NEAR
-        for s in np.unique(scan.segments):
-            rows = np.flatnonzero(scan.segments == s)
-            padded = np.pad(probs[rows, 1:], ((w, w), (0, 0)))
-            near = np.max([padded[i : i + len(rows)] for i in range(2 * w + 1)], axis=0)
-            hit[rows] = near >= self.STILL_MOVE
-        out = (hit.astype(np.int32) @ _carried(view)[1:].astype(np.int32)) > 0
-        blind = (scan.turning >= self.STILL_TURNING) & ~hit.any(1)
-        out[blind | (scan.motion >= self.STILL_MOTION)] = True
-        return out
-
-    def sightings(self, scan: VideoPass, facing: FacingTracker, unsettled: np.ndarray) -> list:
-        """The tracker's judgement of every frame it could read whose centres are settled, in time
-        order, without the stickers that may be on the move (``facelets`` NaN, ``up_logp``
-        uniform)."""
-        out = []
-        for t, seen, moving in zip(scan.times, scan.looks, unsettled, strict=True):
-            if seen is None or moving[_CENTRES].any():
-                continue
-            s = facing.judge(seen, float(t))
-            faces, up = s.facelets, s.up_logp
-            if moving.any() and faces is not None:
-                faces = np.where(moving[:, None], np.nan, faces)
-                faces = faces if np.isfinite(faces[:, 0]).any() else None
-            if moving[:9].any() and up is not None:
-                up = np.where(moving[:9, None], math.log(1 / 6), up)
-            out.append(Sighting(s.time, s.hold_logp, up, faces))
-        facing.sightings = out
-        return out
-
     # ------------------------------------------------------------------ all of it
     def read(
         self,
@@ -377,28 +334,19 @@ class OfflineReader:
 
     def trace(self, scan: VideoPass, facing: FacingTracker, mode: str | None = None) -> SolveTrace:
         probs = self.probabilities(scan, mode)
-        sightings = self.sightings(scan, facing, self.unsettled(scan, probs, facing.view))
+        seen, view = sightings(scan.times, scan.seen, facing.view, facing.start_state)
         return SolveTrace(
             times=scan.times,
             probs=probs,
             features=scan.features[:, 0].astype(np.float32),
-            sightings=sightings,
+            sightings=seen,
             models=self.models,
             source="video",
             tta=len(scan.ks),
             motion=scan.motion,
+            stickers="pose",
+            view="" if view == facing.view else view.name,
         )
-
-
-@cache
-def _carried(view: SolverView) -> np.ndarray:
-    """(N_TOKENS, 54) bool: the positions (as held) whose sticker each move changes."""
-    ident = "".join(chr(256 + i) for i in range(54))
-    out = np.zeros((N_TOKENS, 54), bool)
-    for t in range(1, N_TOKENS):
-        moved = apply_move(ident, move_of(t, view))
-        out[t] = [a != b for a, b in zip(moved, ident, strict=True)]
-    return out
 
 
 def _frame_time(frame, t0: float, captured: np.ndarray | None, fps: float) -> float:

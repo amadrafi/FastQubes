@@ -67,6 +67,13 @@ RETRIES: tuple[tuple[str, dict], ...] = (
     ("healing 4.0's assumptions", {"hidden": 1.0, "chain": False, "dark": 1e9,
                                    "cross_auto": False, "look": 0.0}),
 )  # fmt: skip
+# With the video's stickers (``moves.stickers``): an answer that explains less than ``FITS`` of the
+# still pictures may have gone wrong somewhere, so the solve is healed from the video in these ways
+# too. On the nine of 55 real solves explained worst (27 December 2026) the first explained as
+# much or more in all, the second made one of 0.85 one of 0.985; a search 3 to 4 times as wide
+# gained 0.01.
+FITS = 0.97
+OTHERWISE: tuple[tuple[str, dict], ...] = (*RETRIES, ("from calm pictures only", {"calm": True}))
 WAITING = ("queued", "reading", "healing")  # in the queue
 DONE = ("verified", "unsure", "failed")  # ``record.healing["status"]``
 NEW, AGAIN, OLD = 0, 1, 2  # priorities: a solve just made, one to heal again, an old one
@@ -245,8 +252,9 @@ def patched(video: SolveTrace, live: SolveTrace, record: SolveRecord, slack: flo
     """The video's trace with its holes (``covers``) filled from the live one: an encoder that
     fell behind for a moment loses a few frames, not the better reading of the whole video. None
     when the holes are more than ``most`` of the solve. The live frames' probabilities are
-    tempered so that healing's temperature for video gives them the live one."""
-    from mlcube.moves.heal import Settings
+    tempered so that healing's temperature for video gives them the live one, and only their
+    still sightings are taken, as the video's are."""
+    from mlcube.moves.heal import Settings, _quiet
 
     vt, lt = np.asarray(video.times, np.float64), np.asarray(live.times, np.float64)
     if not len(vt) or not len(lt) or not record.moves:
@@ -269,9 +277,19 @@ def patched(video: SolveTrace, live: SolveTrace, record: SolveRecord, slack: flo
     times = np.r_[vt, lt[take]]
     order = np.argsort(times, kind="stable")
     probs = np.r_[np.asarray(video.probs, np.float32), filled.astype(np.float32)][order]
-    sightings = sorted([*video.sightings, *(x for x in live.sightings if inside(x.time))],
-                       key=lambda x: x.time)  # fmt: skip
-    return SolveTrace(times[order], probs, None, sightings, video.models, "video", video.tta)
+    more = [x for x, still in zip(live.sightings, _quiet(live, s), strict=True)
+            if still and inside(x.time)]  # fmt: skip
+    sightings = sorted([*video.sightings, *more], key=lambda x: x.time)
+    return SolveTrace(times[order], probs, None, sightings, video.models, "video", video.tta,
+                      stickers=video.stickers, view=video.view)  # fmt: skip
+
+
+def with_stickers(live: SolveTrace, video: SolveTrace | None) -> SolveTrace | None:
+    """The live trace with the stickers its video shows (``moves.stickers``): the moves read a
+    second way, as they were live, against the same colours. None when the video has none."""
+    if video is None or video.stickers != "pose" or not video.sightings:
+        return None
+    return replace(live, sightings=video.sightings, stickers="pose", view=video.view)
 
 
 def best_trace(path: Path, record: SolveRecord, models: Models) -> tuple[SolveTrace | None, str]:
@@ -367,46 +385,63 @@ def read_stage(path: str, models: Models) -> dict:
 
 def heal_stage(path: str, models: Models, note: str | None = None, retry: bool = False) -> dict:
     """In the worker: the solve healed from the best trace it has (``best_trace``); the
-    changes to its record (``outcome``). When the video read again (or filled from the live
-    trace) does not heal to solved, the live trace is healed from: of the 16 real solves of 19
-    December that 4.1 did not heal from their videos, the live trace healed 6.
+    changes to its record (``outcome``).
+
+    With a video whose stickers were read (``moves.stickers``) the solve is healed twice, from the
+    moves read again from it and from the moves as read live, against the same colours: each
+    hears some moves the other does not. When the better answer explains less than ``FITS`` of
+    the video, or there is none, it is healed ``OTHERWISE`` too. The answer that explains most is
+    kept (``_sureness``). When none reaches solved, and for a video without stickers, the live
+    trace is healed from alone, with the colours seen live.
 
     ``retry`` (asked for after a failed healing): when that does not reach solved either, each
-    of ``RETRIES`` is tried the same way (video, then live) until one does. The same healing of
-    the same trace gives the same answer; these change what it assumes. A retry of an ``unsure``
-    solve looks for a surer healing: every attempt is made until one is verified, else the most
-    confident is kept (the usual one when none beats it). Each attempt reports its progress
-    afresh (``Progress``: a new one restarts the bar)."""
+    of ``RETRIES`` is tried on what is left until one does. The same healing of the same trace
+    gives the same answer; these change what it assumes. A retry of an ``unsure`` solve looks for
+    a surer healing: every attempt is made until one is verified, else the best is kept (the
+    usual one when none beats it). Each attempt reports its progress afresh (``Progress``: a new
+    one restarts the bar)."""
     from mlcube.moves.heal import Settings, heal, learned_algorithms
 
     path = Path(path)
     record = SolveRecord.load(path)
     trace, source = best_trace(path, record, models)
     t0 = time.perf_counter()
-    live = source == "video" and bool(record.trace) and (path.parent / record.trace).is_file()
+    live = both = None
+    if source == "video" and record.trace and (path.parent / record.trace).is_file():
+        live = _live(path, record, models)
+        both = with_stickers(live, trace)
     settings = Settings(learned=learned_algorithms(path.parent))
-    attempts = []  # (settings, what they are called, trace, its source)
-    for name, changes in (("", {}), *(RETRIES if retry else ())):
-        chosen = replace(settings, **changes)
-        attempts.append((chosen, name, trace, source))
-        if live:
-            attempts.append((chosen, " · ".join(x for x in (name, "from the live reading") if x),
-                             None, "live"))  # fmt: skip
-    usual = 2 if live else 1  # attempts of the usual healing: no "try k of n" for them alone
+    # (what it is called, what it changes in the settings, trace, its source, made when there is
+    # an answer already: "always", if it explains the video "poorly", or "never")
+    attempts = [("", {}, trace, source, "always")]
+    if both is not None:
+        attempts.append(("from the live moves", {}, both, "live", "always"))
+        attempts += [(name, changes, trace, source, "poorly") for name, changes in OTHERWISE]
+    if live is not None:
+        attempts.append(("from the live reading", {}, live, "live", "never"))
+    usual = len(attempts)
+    for name, changes in RETRIES if retry else ():
+        if both is None:
+            attempts.append((name, changes, trace, source, "never"))
+        for what, one in (("from the live moves", both), ("from the live reading", live)):
+            if one is not None:
+                attempts.append((f"{name} · {what}", changes, one, "live", "never"))
     surer = retry and (record.healing or {}).get("status") == "unsure"
 
     healing, healed_from, setting = None, source, None
-    for k, (chosen, name, attempt_trace, attempt_source) in enumerate(attempts):
-        if attempt_trace is None:
-            attempt_trace = _live(path, record, models)
+    for k, (name, changes, attempt_trace, attempt_source, again) in enumerate(attempts):
+        if _solves(healing) and not surer:
+            poor = _sureness(healing)[1] < FITS
+            if again == "never" or (again == "poorly" and not poor):
+                continue
         progress = progress_for(path, "healing")
         told = {} if progress is None else {"progress": _attempt(progress, k, len(attempts),
                                                                  name, retry)}  # fmt: skip
-        result = heal(record, attempt_trace, chosen, **told)
+        result = heal(record, attempt_trace, replace(settings, **changes), **told)
         if k == 0 or _sureness(result) > _sureness(healing):
             healing, healed_from = result, attempt_source
             setting = name if k >= usual else None
-        if _solves(result) and (result.verified or not surer):
+        if _solves(result) and result.verified:
             break
     if setting:
         retried = f"healed on retry: {setting}"
@@ -436,9 +471,14 @@ def _solves(healing) -> bool:
     return healing is not None and bool(healing.solves)
 
 
-def _sureness(healing) -> tuple[bool, float]:
-    """Orders healings: verified ones first, then by confidence; below all, unsolved ones."""
-    return (healing.verified, healing.confidence) if _solves(healing) else (False, -1.0)
+def _sureness(healing) -> tuple[bool, float, float]:
+    """Orders healings: verified ones first, then by how much of the video they explain
+    (``heal.explained``, to a hundredth; 0 without the video's stickers), then by confidence;
+    below all, unsolved ones."""
+    if not _solves(healing):
+        return False, -1.0, -1.0
+    shown = (healing.stats or {}).get("explained", 0.0)
+    return healing.verified, round(shown, 2), healing.confidence
 
 
 # ---- progress from the worker ----------------------------------------------------------------
@@ -952,8 +992,8 @@ class HealQueue:
             return
 
     def _video_read(self, path: Path) -> bool:
-        """Whether the solve's video was read again with the current models, and as slow cameras
-        have to be (``off_clock``)."""
+        """Whether the solve's video was read again with the current models, every sticker in
+        view (``moves.stickers``), and as slow cameras have to be (``off_clock``)."""
         video = video_trace_path(path)
         if not video.is_file():
             return False
@@ -961,7 +1001,8 @@ class HealQueue:
             with np.load(video) as d:
                 with_these = read_with(str(d["models"]) if "models" in d else "",
                                        self.models.reading)  # fmt: skip
-                return with_these and not off_clock(d["times"])
+                stickers = "stickers" in d and str(d["stickers"]) == "pose"  # since 0.3.4
+                return with_these and stickers and not off_clock(d["times"])
         except (OSError, ValueError, KeyError):
             return False
 

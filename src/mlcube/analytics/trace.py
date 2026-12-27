@@ -25,6 +25,10 @@ class SolveTrace:
     source: str = "live"  # "live": read while solving; "video": read again from the saved video
     tta: int = 1  # versions of each frame (flips and quarter turns of the crop) averaged
     motion: np.ndarray | None = None  # (n,) how much the cube's picture changed, per frame
+    # "pose": the sightings hold every sticker in view, and only still ones (``moves.stickers``);
+    # "": the face seen best and a strip beside it (``moves.facing``)
+    stickers: str = ""
+    view: str = ""  # the camera's view, where the video showed it; "": the record's
 
     def save(self, path: str | Path) -> None:
         s = self.sightings
@@ -45,6 +49,8 @@ class SolveTrace:
             models=self.models,
             source=self.source,
             tta=self.tta,
+            stickers=self.stickers,
+            view=self.view,
             sight_times=np.array([x.time for x in s], float),
             sight_hold=np.array([x.hold_logp for x in s], np.float32).reshape(len(s), 24),
             sight_up=np.array(
@@ -72,4 +78,6 @@ class SolveTrace:
                 source=str(d["source"]) if "source" in d else "live",
                 tta=int(d["tta"]) if "tta" in d else 1,
                 motion=d["motion"] if "motion" in d else None,
+                stickers=str(d["stickers"]) if "stickers" in d else "",
+                view=str(d["view"]) if "view" in d else "",
             )
