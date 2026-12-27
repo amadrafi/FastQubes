@@ -9,8 +9,14 @@ import { App } from './components/app';
 import { toast } from './components/dialogs';
 import { CubeModel, type CubeJson } from './cube3d';
 import { listen } from './keys';
+import { lightUp } from './light';
+import { watchLook } from './look';
 import { set } from './store';
+import { watchTimeSize } from './time-size';
 
+watchLook();
+watchTimeSize();
+lightUp(document.getElementById('light') as HTMLCanvasElement);
 if (new URLSearchParams(location.search).has('mock')) await import('./mock/mock.js');
 
 createRoot(document.getElementById('root')!).render(<App />);

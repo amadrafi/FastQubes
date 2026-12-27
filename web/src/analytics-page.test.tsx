@@ -48,18 +48,30 @@ test('without a whole solve it offers reconstruction, and asks for every one', a
   const text = await show([solve('a'), solve('b'), solve('c', { status: 'failed' })]);
   expect(text).toContain('Reconstructing a solve finds the moves the camera missed');
   expect(text).toContain('From the 0 of 3 solves');
-  expect(text).not.toContain('Recognition');
-  const heal = [...at.querySelectorAll('button')].find((b) => b.textContent === 'Reconstruct 2 solves')!;
+  expect(text).not.toContain('Last layer');
+  const heal = [...at.querySelectorAll('button')].find((b) => b.textContent === 'Reconstruct 2 more')!;
   await act(async () => heal.click());
   expect(served.did.filter((x) => x.startsWith('POST'))).toEqual(['POST /api/solves/a/heal', 'POST /api/solves/b/heal']);
 });
 
 test('one whole solve is enough for its stages, not for a verdict', async () => {
   const text = await show([solve('a', { parts }), solve('b', { penalty: 'DNF' })]);
-  expect(text).toContain('PLL cases');
+  expect(text).toContain('Last layer');
   expect(text).toContain('T perm');
   expect(text).toContain('Compared once 8 solves have their stages; here 1 has.');
   expect(text).not.toMatch(/NaN|undefined|Infinity/);
+});
+
+test('the last layer goes by the slowest, by recognition, execution or total', async () => {
+  const last = (look: number, turning: number, pll: string) => solve(pll, {
+    parts: { ...parts, pll, stages: [...stages.slice(0, 6), { start: 12, end: 12 + look + turning, look, moves: 12 }] },
+  });
+  await show([last(1, 1, 'T'), last(0.5, 3, 'V')]);
+  const names = () => [...at.querySelectorAll('.cases')[1].querySelectorAll('tbody th')].map((x) => x.textContent);
+  expect(names()).toEqual(['T perm', 'V perm']);
+  await act(async () => [...at.querySelectorAll<HTMLButtonElement>('.an-order button')].find((b) => b.textContent === 'Execution')!.click());
+  expect(names()).toEqual(['V perm', 'T perm']);
+  expect(at.querySelectorAll('.cases-head dl')[1].textContent).toBe('Recognition0.75Execution2.00Total2.75');
 });
 
 test('only DNFs: no averages, and nothing breaks', async () => {

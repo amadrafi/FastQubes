@@ -871,6 +871,8 @@ dependencies = [
 name = "fastqubes-app"
 version = "0.3.4"
 dependencies = [
+ "objc2",
+ "objc2-web-kit",
  "rfd",
  "tauri",
  "tauri-build",

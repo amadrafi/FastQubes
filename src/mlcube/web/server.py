@@ -241,6 +241,12 @@ class Handler(BaseHTTPRequestHandler):
         elif m := re.fullmatch(r"/api/solves/([\w.-]+)/heal", path):
             app.heal(m[1], body.get("action", "start"))
             self._json(app.solve_detail(m[1]))
+        elif m := re.fullmatch(r"/api/solves/([\w.-]+)/marks", path):
+            start = _field(body, "start")
+            if isinstance(start, bool) or not isinstance(start, (int, float)):
+                raise ValueError("start must be a number")
+            app.mark(m[1], start, _field(body, "mark"))
+            self._json(app.solve_detail(m[1]))
         elif m := re.fullmatch(r"/api/solves/([\w.-]+)", path):
             app.set_penalty(m[1], _field(body, "penalty"))
             self._json(app.solve_detail(m[1]))

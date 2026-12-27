@@ -1,6 +1,6 @@
 // How times, shares and places in the healing queue are written.
 
-import type { HealStatus, Penalty, Progress, Queue, Seconds, Step, Summary } from './types';
+import type { Penalty, Progress, Queue, Seconds, Step, Summary } from './types';
 
 // Seconds -> "9.87", "1:02.34". Singles are truncated to hundredths, as timers do; averages
 // are rounded. "DNF" passes through; null/undefined -> "–".
@@ -70,20 +70,6 @@ export function clockText(sec?: number | null): string {
 
 // ---- healing (docs/design/healing-v2.md): "Reconstruct" for people --------------------------------
 
-// A solve's healing state: waiting in the queue, or how it ended. While in the queue the page
-// shows progress from the snapshot's `queue` (queueInfo).
-export const HEAL_STATES: Record<HealStatus, { label: string; title: string; icon?: string; progress?: boolean }> = {
-  queued: { label: 'Queued', title: 'Waiting to be reconstructed', icon: 'clock' },
-  reading: { label: 'Reading the video', title: 'Reading the solve again from its video', progress: true },
-  healing: { label: 'Reconstructing', title: 'Reconstructing the moves', progress: true },
-  verified: { label: 'Verified', title: 'Verified: the reconstructed moves start at the checked cube, end solved and fit every colour seen', icon: 'verified' },
-  unsure: { label: 'Unsure', title: 'Reconstructed but not verified: another explanation comes close, or some colours disagree', icon: 'unsure' },
-  failed: { label: 'Not reconstructed', title: 'No reconstruction reaches a solved cube', icon: 'x' },
-};
-
-// The step under way, for people: "Reading video", "Reconstructing", "Verifying".
-export const STEP_LABEL: Record<Step, string> = { reading: 'Reading video', healing: 'Reconstructing', verifying: 'Verifying' };
-
 export type QueueInfo =
   | { kind: 'current'; progress: Progress | null; stage: Step | null; paused: boolean }
   | { kind: 'queued'; position: number; wait: number; paused: boolean };
@@ -116,7 +102,7 @@ export function healAction(s: Pick<Summary, 'status' | 'healing' | 'can_heal' | 
   if (!s.can_heal) return null;
   if (s.status === 'failed') return { action: 'start', label: 'Retry', icon: 'retry', title: 'Retry the reconstruction, with other settings too; takes longer' };
   if (s.heal_stale) return { action: 'start', label: 'Reconstruct again', icon: 'retry', title: 'Reconstructed with older models: do it again with the current ones' };
-  if (s.status === 'unsure') return { action: 'start', label: 'Retry', icon: 'retry', title: 'Retry for a surer reconstruction: keeps a verified one, else the surest; takes longer' };
+  if (s.status === 'unsure') return { action: 'start', label: 'Reconstruct again', icon: 'retry', title: 'Reconstruct again, with other settings too: the better answer is kept; takes longer' };
   if (s.status === 'verified') return null;
   return { action: 'start', label: 'Reconstruct', icon: 'cube', title: 'Reconstruct this solve: find the moves the camera missed' };
 }

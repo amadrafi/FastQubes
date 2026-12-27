@@ -35,6 +35,9 @@ export interface Settings {
   view: string;
   video_gb: number;
   heal_mode: 'manual' | 'auto' | null; // null: not asked yet, as manual
+  theme: 'system' | 'light' | 'dark';
+  glass: boolean; // false: solid panels
+  reduce_motion: boolean; // true: always; false: as the Mac says
 }
 
 /** The solves' folder and the space its files take (`GET /api/storage`). */
@@ -140,6 +143,17 @@ export interface Healing {
   verification?: Record<string, unknown> | null;
 }
 
+/** A moment of a healed solve whose moves could be others, for the person to check against the
+ * video (analytics/doubts.py). Seconds from the timer start; `first` to `last`: its moves. */
+export type Mark = 'right' | 'wrong';
+export interface Moment {
+  start: number;
+  end: number;
+  first: number;
+  last: number;
+  mark: Mark | null;
+}
+
 export interface Detail extends Omit<Summary, 'video' | 'moves'> {
   record?: {
     start?: number | null;
@@ -155,6 +169,7 @@ export interface Detail extends Omit<Summary, 'video' | 'moves'> {
   changes?: Change[] | null;
   outcome?: { solved?: boolean | null; out_of_place?: number };
   stages?: Stage[] | null;
+  doubts?: { moments: Moment[]; wide: number } | null; // `wide`: share of the moves in long stretches
   stats?: {
     stm?: number; etm?: number; htm?: number; qtm?: number;
     tps?: number; solve_tps?: number; execution_tps?: number;

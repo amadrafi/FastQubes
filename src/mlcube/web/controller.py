@@ -889,6 +889,7 @@ class TimerApp:
 
     def solve_detail(self, sid: str) -> dict:
         from mlcube.analytics.cfop import stages
+        from mlcube.analytics.doubts import doubts
         from mlcube.ui.replay import outcome
 
         path = self.solve_path(sid)
@@ -896,7 +897,7 @@ class TimerApp:
             record = SolveRecord.load(path)
             summary = self._summary(Entry(path, _when(path), record))
         best = record.best_moves
-        t0 = record.start if record.start is not None else (best[0].start if best else 0.0)
+        t0 = _zero(record)
         result = outcome(record, best)
         held = result.start if result.start is not None else record.held_state
         stats = asdict(replace(record, moves=best).stats())
@@ -922,6 +923,7 @@ class TimerApp:
             "changes": (record.healing or {}).get("changes"),
             "outcome": {"solved": result.solved, "out_of_place": result.misplaced},
             "stages": stages(held, best, t0) if held and result.solved else None,
+            "doubts": doubts(record, t0),
             "stats": stats,
             "video": f"/video/{record.video}" if summary["video"] else None,
             "video_offset": offset,
@@ -954,6 +956,19 @@ class TimerApp:
         with self._lock:
             if sid == self.last_solve and self.timer.result is not None:
                 self.timer.result = replace(self.timer.result, penalty=penalty)
+            self.solves_version += 1
+
+    def mark(self, sid: str, start: float, said: str) -> None:
+        """What the person said of a moment in doubt (``analytics.doubts``): "right", "wrong" or
+        "" to take it back."""
+        from mlcube.analytics.doubts import mark
+
+        path = self.solve_path(sid)
+        with self._files:
+            record = SolveRecord.load(path)
+            mark(record, _zero(record), start, said)
+            self.history.update(path, record)
+        with self._lock:
             self.solves_version += 1
 
     def heal(self, sid: str, action: str = "start") -> None:
@@ -1093,6 +1108,13 @@ class TimerApp:
             with self._heal_lock:
                 done = self.queue.finish(timeout)
             self._advance_queue(done)
+
+
+def _zero(record: SolveRecord) -> float:
+    """The capture time a solve's times are told from: the timer's start, else the first move."""
+    if record.start is not None:
+        return record.start
+    return record.best_moves[0].start if record.best_moves else 0.0
 
 
 def _unhealable(record: SolveRecord) -> str:

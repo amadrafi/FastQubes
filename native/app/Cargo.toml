@@ -15,6 +15,8 @@ path = "src/main.rs"
 tauri-build = "2"
 
 [dependencies]
+objc2 = "0.6" # as tauri has it, with the next one: a setting of the web view (glass.rs)
+objc2-web-kit = { version = "0.3", default-features = false, features = ["WKPreferences", "WKWebViewConfiguration"] }
 rfd = { version = "0.17", default-features = false } # the "choose a folder" dialog
 tauri = { version = "2", features = ["custom-protocol"] } # the loading page inside the program
 tauri-plugin-opener = "2"

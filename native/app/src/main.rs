@@ -3,6 +3,7 @@
 //! asks by opening `fastqubes:` addresses (`asked`), the app tells it things as page events.
 
 mod engine;
+mod glass;
 mod zoom;
 
 use engine::{log_path, Engine, News};
@@ -12,7 +13,7 @@ use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, RunEvent, TitleBarStyle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, Theme, TitleBarStyle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
 const REPO: &str = "https://github.com/amadrafi/FastQubes";
@@ -75,8 +76,28 @@ fn tell_page(app: &AppHandle, name: &str, detail: &str) {
     }
 }
 
+/// The page's colours behind it, which the window's top shows (web/src/app.css).
+fn ground(theme: Theme) -> Color {
+    if theme == Theme::Light { Color(0xe2, 0xe5, 0xe9, 0xff) } else { Color(0x0d, 0x0e, 0x11, 0xff) }
+}
+
+/// `<chosen>-<shown>` from the page (web/src/look.ts): "system-dark", "light-light" ...
+fn look(app: &AppHandle, look: &str) {
+    let (Some(w), Some((chosen, shown))) = (window(app), look.split_once('-')) else { return };
+    let named = |name: &str| match name {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None, // as the Mac
+    };
+    let _ = w.set_theme(named(chosen));
+    let _ = w.set_background_color(Some(ground(named(shown).unwrap_or(Theme::Dark))));
+}
+
 /// What the menu and the page's `fastqubes:` links ask for.
 fn asked(app: &AppHandle, what: &str) {
+    if let Some(what) = what.strip_prefix("look-") {
+        return look(app, what);
+    }
     match what {
         "settings" => tell_page(app, "settings", ""),
         "shortcuts" => tell_page(app, "shortcuts", ""),
@@ -184,12 +205,11 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let to = app.clone();
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("FastQubes")
         .inner_size(1320.0, 860.0)
         .min_inner_size(760.0, 560.0)
-        .theme(Some(tauri::Theme::Dark)) // the page is dark
-        .background_color(Color(0x12, 0x12, 0x11, 0xff))
+        .with_webview_configuration(glass::configuration())
         .title_bar_style(TitleBarStyle::Transparent)
         .background_throttling(BackgroundThrottlingPolicy::Disabled) // the clock runs on
         .initialization_script("window.FASTQUBES_APP = true;")
@@ -201,7 +221,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build()?;
-    Ok(())
+    window.set_background_color(Some(ground(window.theme()?))) // until the page says what it shows
 }
 
 fn main() {

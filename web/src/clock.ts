@@ -20,12 +20,12 @@ export function syncClocks(snap: Snapshot, now = performance.now()) {
   clock.insp = inspecting && typeof t.inspection === 'number' ? follow(clock.insp, now, t.inspection) : null;
 }
 
-export const ROW_STEP: Record<Step, string> = { reading: 'reading', healing: 'reconstructing', verifying: 'verifying' };
+export const ROW_STEP: Record<Step, string> = { reading: 'reading', healing: 'reconstructing', verifying: 'checking' };
 
 const countdown = (s: number) => (s < 15 ? String(Math.ceil(15 - s)) : s < 17 ? '+2' : 'DNF');
 const late = (s: number) => (s < 15 ? '' : s < 17 ? 'late' : 'dnf');
 
-// What the last solve's tracking came to: "52 moves · 4.1 TPS · verified", or its healing.
+// What the last solve's tracking came to: "52 moves · 4.1 TPS", or its healing.
 function tracked(snap: Snapshot, last: Summary): string {
   const info = queueInfo(snap.queue, last.id);
   if (info?.kind === 'current' && info.progress) return `${ROW_STEP[info.progress.step] || 'reconstructing'} ${pct(info.progress.overall)}`;
@@ -33,7 +33,7 @@ function tracked(snap: Snapshot, last: Summary): string {
   if (last.status === 'queued') return 'queued for reconstruction';
   if (last.status === 'reading') return 'reading the video again';
   if (last.status === 'healing' || last.healing || (snap.healing || []).includes(last.id)) return 'reconstructing the moves';
-  return `${last.moves} moves${last.tps ? ` · ${last.tps.toFixed(1)} TPS` : ''}${last.status === 'verified' ? ' · verified' : ''}`;
+  return `${last.moves} moves${last.tps ? ` · ${last.tps.toFixed(1)} TPS` : ''}`;
 }
 
 export interface Face {

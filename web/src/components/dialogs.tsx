@@ -1,6 +1,10 @@
-// Dialogs and toasts: opened from anywhere, drawn by <Dialogs/> and <Toasts/>.
+// Dialogs and toasts: opened from anywhere, drawn by <Dialogs/> and <Toasts/> with Base UI: focus,
+// Escape and the way out are its business.
 
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Dialog as Base } from '@base-ui/react/dialog';
+import { Toast } from '@base-ui/react/toast';
+import { type ReactNode, useState } from 'react';
+import { Icon } from './bits';
 import { get, set, useStore, type Dialog } from '../store';
 
 let serial = 0;
@@ -11,7 +15,6 @@ export function closeTopModal() {
   get().dialogs.at(-1)?.close();
 }
 
-/** Opens a dialog; resolves with what it was closed with (undefined: dismissed). */
 export function openModal<T>(
   render: (close: (value?: T) => void) => ReactNode,
   { label, width = 420 }: { label: string; width?: number },
@@ -27,26 +30,17 @@ export function openModal<T>(
   });
 }
 
-export function toast(text: string, kind = '') {
-  const key = ++serial;
-  set({ toasts: [...get().toasts, { key, text, kind }] });
-  setTimeout(() => set({ toasts: get().toasts.filter((t) => t.key !== key) }), 3500);
-}
-
 export function confirmDialog(q: { title: string; body?: string; confirm?: string }): Promise<boolean> {
-  return openModal<boolean>(
-    (close) => (
-      <div className="dialog">
-        <h2 className="dialog-title">{q.title}</h2>
-        {q.body && <p className="dialog-body">{q.body}</p>}
-        <div className="dialog-actions">
-          <button className="btn" onClick={() => close(false)}>Cancel</button>
-          <button className="btn danger" data-autofocus onClick={() => close(true)}>{q.confirm || 'Delete'}</button>
-        </div>
+  return openModal<boolean>((close) => (
+    <div className="dialog">
+      <h2 className="dialog-title">{q.title}</h2>
+      {q.body && <p className="dialog-body">{q.body}</p>}
+      <div className="dialog-actions">
+        <button className="btn" onClick={() => close(false)}>Cancel</button>
+        <button className="btn danger" data-autofocus onClick={() => close(true)}>{q.confirm || 'Delete'}</button>
       </div>
-    ),
-    { label: q.title, width: 400 },
-  ).then((v) => v === true);
+    </div>
+  ), { label: q.title, width: 400 }).then((v) => v === true);
 }
 
 export function promptDialog(q: { title: string; value?: string; placeholder?: string; confirm?: string }): Promise<string | undefined> {
@@ -57,71 +51,87 @@ function Prompt({ title, value = '', placeholder = '', confirm = 'Save', close }
   title: string; value?: string; placeholder?: string; confirm?: string; close: (v?: string) => void;
 }) {
   const [text, setText] = useState(value);
-  const submit = () => {
-    if (text.trim()) close(text.trim());
-  };
   return (
-    <div className="dialog">
-      <h2 className="dialog-title">{title}</h2>
-      <input className="input" type="text" maxLength={60} spellCheck={false} data-autofocus placeholder={placeholder}
-        value={text} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()}
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter') return;
-          e.preventDefault();
-          submit();
-        }} />
-      <div className="dialog-actions">
-        <button className="btn" onClick={() => close()}>Cancel</button>
-        <button className="btn primary" onClick={submit}>{confirm}</button>
-      </div>
-    </div>
-  );
-}
-
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
-
-function Modal({ dialog }: { dialog: Dialog }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const before = document.activeElement;
-    (box.current?.querySelector<HTMLElement>('[data-autofocus]') || box.current)?.focus({ preventScroll: true });
-    return () => {
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
-    };
-  }, []);
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
+    <form className="dialog" onSubmit={(e) => {
       e.preventDefault();
-      e.stopPropagation();
-      dialog.close();
-    } else if (e.key === 'Tab') { // Tab stays inside
-      const items = [...(box.current?.querySelectorAll<HTMLElement>(FOCUSABLE) || [])];
-      const [from, to] = e.shiftKey ? [items[0], items.at(-1)] : [items.at(-1), items[0]];
-      if (from && document.activeElement === from) {
-        e.preventDefault();
-        to?.focus();
-      }
-    }
-  };
-  return (
-    <div className="backdrop" onPointerDown={(e) => e.target === e.currentTarget && dialog.close()}>
-      <div ref={box} className="modal" role="dialog" aria-modal="true" aria-label={dialog.label} tabIndex={-1}
-        style={{ width: dialog.width }} onKeyDown={onKeyDown}>
-        {dialog.render()}
+      if (text.trim()) close(text.trim());
+    }}>
+      <h2 className="dialog-title">{title}</h2>
+      <input className="input" type="text" maxLength={60} spellCheck={false} data-autofocus placeholder={placeholder} aria-label={title}
+        value={text} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} />
+      <div className="dialog-actions">
+        <button type="button" className="btn" onClick={() => close()}>Cancel</button>
+        <button type="submit" className="btn primary">{confirm}</button>
       </div>
-    </div>
+    </form>
   );
 }
 
+function Modal({ dialog, open, gone }: { dialog: Dialog; open: boolean; gone: () => void }) {
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  return (
+    <Base.Root open={open} onOpenChange={(now) => !now && dialog.close()} onOpenChangeComplete={(now) => !now && gone()}>
+      <Base.Portal>
+        <Base.Backdrop className="backdrop" />
+        <Base.Popup ref={setBox} className="modal glass" aria-label={dialog.label} style={{ width: dialog.width }}
+          initialFocus={() => box?.querySelector<HTMLElement>('[data-autofocus]') || box}>
+          {dialog.render()}
+        </Base.Popup>
+      </Base.Portal>
+    </Base.Root>
+  );
+}
+
+/** Those open, and those on their way out. */
 export function Dialogs() {
-  return useStore((s) => s.dialogs).map((d) => <Modal key={d.key} dialog={d} />);
+  const open = useStore((s) => s.dialogs);
+  const [shown, setShown] = useState<Dialog[]>([]);
+  const all = [...shown.filter((d) => !open.some((o) => o.key === d.key)), ...open];
+  if (all.length !== shown.length || all.some((d, i) => d !== shown[i])) setShown(all);
+  return all.map((d) => (
+    <Modal key={d.key} dialog={d} open={open.includes(d)} gone={() => setShown((now) => now.filter((x) => x.key !== d.key))} />
+  ));
+}
+
+// ---- toasts ----------------------------------------------------------------------------------------
+
+interface Extra {
+  mark?: string;
+  does?: { label: string; run: () => void };
+}
+const toasts = Toast.createToastManager<Extra>();
+
+export function toast(text: string, kind = '', extra: Extra & { more?: string } = {}) {
+  const { more, ...data } = extra;
+  toasts.add({ title: text, description: more, type: kind, data, timeout: data.does ? 8000 : 4000, priority: kind === 'bad' ? 'high' : 'low' });
 }
 
 export function Toasts() {
-  const toasts = useStore((s) => s.toasts);
   return (
-    <div className="toasts" role="status">
-      {toasts.map((t) => <div key={t.key} className={`toast ${t.kind}`}>{t.text}</div>)}
-    </div>
+    <Toast.Provider toastManager={toasts} limit={3}>
+      <Toast.Portal>
+        <Toast.Viewport className="toasts"><ToastList /></Toast.Viewport>
+      </Toast.Portal>
+    </Toast.Provider>
   );
+}
+
+function ToastList() {
+  const manager = Toast.useToastManager<Extra>();
+  return manager.toasts.map((t) => (
+    <Toast.Root key={t.id} toast={t} className={`toast glass ${t.type || ''}`} swipeDirection={['right', 'down']}>
+      {t.data?.mark && <span className="toast-mark"><Icon name={t.data.mark} size={18} /></span>}
+      <div className="toast-text">
+        <Toast.Title className="toast-title" render={<div />} />
+        <Toast.Description className="toast-more" render={<div />} />
+      </div>
+      {t.data?.does && (
+        <button className="btn small" onClick={() => {
+          manager.close(t.id);
+          t.data!.does!.run();
+        }}>{t.data.does.label}</button>
+      )}
+      <Toast.Close className="btn icon-only ghost small" aria-label="Dismiss"><Icon name="x" size={14} /></Toast.Close>
+    </Toast.Root>
+  ));
 }
