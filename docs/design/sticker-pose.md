@@ -55,7 +55,21 @@ Stickers, on 39 drills at 60 fps whose moves are known, 0.15 s or more from any 
 
 (The 20 drills at 30 fps are left out: their truth is unsure, both readings contradict it alike.)
 
-Real solves: the comparison is under way.
+The owner's 55 real solves of 26 and 27 December with a video, each read once with the same models and healed by
+the app's own stage with 0.3.3's stickers and with these. "Explained" is the share of a solve's still pictures
+whose every sticker the answer accounts for, over the solves both take to solved:
+
+| | 0.3.3 | now |
+|---|---|---|
+| 29 at 30 fps (4 of them on the built-in camera): to solved | 13 | 29 |
+| ... explained | 93.0% | 95.7% (9 better, 0 worse) |
+| 26 at 60 fps: to solved | 22 | 26 |
+| ... explained | 94.4% | 96.3% (8 better, 0 worse) |
+
+(Better or worse: by over 1 point.) The pictures explained are those the solves were healed from, so this says that
+the answers fit, not that they are right. Two solves stay under 90% (`154219` 85%, `154408`): their answers are
+probably wrong in part. None is verified; 7 of the 55 are 50% sure or more. Healing took 88 s (median, at most 226 s,
+three at a time), reading the video again 14-40 s.
 
 A wrong scramble never heals: 30 attempts on 15 solves with another solve's scramble, none solved (with the
 prototype of this).
