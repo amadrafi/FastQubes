@@ -131,7 +131,7 @@ function SettingsDialog({ start, cameras, storage, close }: {
     <Tabs.Root className="settings" defaultValue={lastTab} onValueChange={(v) => { lastTab = String(v); }} orientation="vertical">
       <Tabs.List className="set-tabs" activateOnFocus>
         <h2 className="dialog-title">Settings</h2>
-        {shown.map(([key, name, icon]) => <Tabs.Tab key={key} value={key} className="set-tab"><Icon name={icon} />{name}</Tabs.Tab>)}
+        {shown.map(([key, name, icon]) => <Tabs.Tab key={key} value={key} className="set-tab" title={name} aria-label={name}><Icon name={icon} />{name}</Tabs.Tab>)}
         <Tabs.Indicator className="set-tab-thumb" />
       </Tabs.List>
       <div className="set-panels">

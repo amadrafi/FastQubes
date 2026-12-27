@@ -12,8 +12,10 @@ import { listen } from './keys';
 import { lightUp } from './light';
 import { watchLook } from './look';
 import { set } from './store';
+import { watchTimeSize } from './time-size';
 
 watchLook();
+watchTimeSize();
 lightUp(document.getElementById('light') as HTMLCanvasElement);
 if (new URLSearchParams(location.search).has('mock')) await import('./mock/mock.js');
 

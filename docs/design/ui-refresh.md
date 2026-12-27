@@ -55,6 +55,15 @@ There is a third make, solid, for `prefers-reduced-transparency` and in Settings
 What View Transitions take needs a size of its own: `.main` had none, as all in it is `position: fixed`, and the page was
 empty on the way from one screen to another.
 
+## Shown larger
+
+⌘+ in the Mac app (`native/app/src/zoom.rs`) leaves the page less room: 880 x 552 of its pixels at 150% in the usual window,
+304 x 211 at 250% in the least one. Under 640 px Settings has its subjects as icons on top and headers wrap; under 420 px of
+height the camera's card goes and the time stays. The time's size is worked out in `web/src/time-size.ts`: when the page is
+zoomed, WebKit takes a font size in `vw`, `vh` or `cqw` from the window as it is without the zoom, so the time was drawn 1.5
+times too large at 150% and lay over "New best" and the hint. No font size may be in those units. Checked on fake data at 75%,
+100%, 150% and 250%, windows of 1320 x 828 and 760 x 528; in the app's window Apple's glass stays on through the steps.
+
 ## What it is made of
 
 | | Licence | Why |

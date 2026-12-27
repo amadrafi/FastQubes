@@ -153,8 +153,9 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   one solve; n marks the last solve as not solved. REPLAY (h): `ui/replay.py` `HistoryScreen` (Pillow text,
   `ui/cube3d.py` cube), all keys go to it until b/q.
 - **Mac app** (`native/app`, Tauri 2, stable Rust): `src/engine.rs` starts and stops the engine (`web/main.py --app`: any
-  free port, ends when its stdin closes), `src/main.rs` the window, menu and `fastqubes:` links, `src/glass.rs` switches
-  Apple's Liquid Glass on for the page (a private WebKit setting); the page has no access to the app. `FASTQUBES_ENGINE="<shell command>"` runs a checkout's engine in it. Log: `~/Library/Logs/FastQubes/`.
+  free port, ends when its stdin closes), `src/main.rs` the window, menu and `fastqubes:` links, `src/zoom.rs` the page's
+  size (Cmd + - 0, kept), `src/glass.rs` switches Apple's Liquid Glass on for the page (a private WebKit setting); the page
+  has no access to the app. `FASTQUBES_ENGINE="<shell command>"` runs a checkout's engine in it. Log: `~/Library/Logs/FastQubes/`.
 - **Timer app** (`docs/design/timer-app.md` is the contract: decisions, HTTP API, JSON, timer rules): `web/`
   (React + TypeScript + Vite: `src/store.ts` state outside React, `useStore(pick)` redraws only on a changed value;
   `actions.ts`, `keys.ts`, `clock.ts`, `solve-model.ts` + `player.ts` the replay, `cube3d.ts` canvas cube built from

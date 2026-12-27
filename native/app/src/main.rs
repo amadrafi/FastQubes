@@ -4,6 +4,7 @@
 
 mod engine;
 mod glass;
+mod zoom;
 
 use engine::{log_path, Engine, News};
 use std::path::PathBuf;
@@ -120,6 +121,11 @@ fn asked(app: &AppHandle, what: &str) {
         "log" => {
             let _ = app.opener().reveal_item_in_dir(log(app));
         }
+        "zoom-in" | "zoom-out" | "zoom-usual" => {
+            if let Some(w) = window(app) {
+                zoom::asked(app, &w, what);
+            }
+        }
         "github" => {
             let _ = app.opener().open_url(REPO, None::<&str>);
         }
@@ -178,7 +184,13 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::paste(app, None)?,
             &PredefinedMenuItem::select_all(app, None)?,
         ])?,
-        &Submenu::with_items(app, "View", true, &[&PredefinedMenuItem::fullscreen(app, None)?])?,
+        &Submenu::with_items(app, "View", true, &[
+            &item("zoom-usual", "Actual Size", Some("Cmd+0"))?,
+            &item("zoom-in", "Zoom In", Some("Cmd+NumpadAdd"))?, // shown as ⌘+; ⌘=: zoom::SCRIPT
+            &item("zoom-out", "Zoom Out", Some("Cmd+-"))?,
+            &line()?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ])?,
         &Submenu::with_items(app, "Window", true, &[
             &PredefinedMenuItem::minimize(app, None)?,
             &PredefinedMenuItem::maximize(app, None)?,
@@ -201,6 +213,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         .title_bar_style(TitleBarStyle::Transparent)
         .background_throttling(BackgroundThrottlingPolicy::Disabled) // the clock runs on
         .initialization_script("window.FASTQUBES_APP = true;")
+        .initialization_script(zoom::SCRIPT)
         .on_navigation(move |url| may_open(&to, url))
         .on_page_load(|w, load| {
             if load.event() == PageLoadEvent::Finished {
@@ -225,7 +238,11 @@ fn main() {
         .menu(menu)
         .on_menu_event(|app, event| asked(app, event.id().as_ref()))
         .setup(|app| {
+            app.manage(zoom::Zoom::load(app.handle()));
             open_window(app.handle())?;
+            if let Some(w) = window(app.handle()) {
+                zoom::apply(app.handle(), &w);
+            }
             start_engine(app.handle());
             Ok(())
         })

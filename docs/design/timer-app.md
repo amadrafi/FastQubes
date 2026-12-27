@@ -30,6 +30,13 @@ it asks by opening `fastqubes:import`, `fastqubes:restart` or `fastqubes:log`, s
 `fastqubes:look-<chosen>-<shown>` (`look-system-dark`; the window's own top follows), and hears from the
 menu as page events (`fastqubes:settings`, `fastqubes:shortcuts`, `fastqubes:import` with a folder).
 
+The app's View menu shows the page larger or smaller, as a browser does: Cmd + and Cmd - from 75% to
+250%, Cmd 0 for the usual size (`native/app/src/zoom.rs`). Everything grows, not only the text, and
+stays sharp. The size is kept in the app's settings folder. The page is laid out for the room that is
+left, so at large sizes in a small window it takes its narrow form. Cmd = counts as Cmd +: a menu item has
+one shortcut, so a script the app puts into the page asks for it (`fastqubes:zoom-in`). In a browser
+the same keys are the browser's own.
+
 Threads and processes of the engine:
 
 - capture thread: every camera frame (1080p60) into a queue (as `ui/live.py`);
