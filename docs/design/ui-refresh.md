@@ -19,9 +19,9 @@ npm run window               # beside it: the same page in a WebKit window with 
 
 ## The idea
 
-- **The room is lit by the cube.** Behind everything is the scramble's top face, as large as the window and out of
-  focus. It gives the glass something to bend and speaks to the corner of the eye: red while holding, green when
-  ready, out during the solve, a yellow wave for a new best. On a solve's page it is the top face of the replay.
+- **A plain ground.** Behind everything is one dark (or light) tone, a little lighter in the middle, and it never changes.
+  The first version had the cube's top face there, as large as the window and out of focus; the owner, on trying it: too much
+  of a disco (28 December 2026). It was taken out before 0.4.0. (The pictures above still show it.)
 - **The time never moves.** It stands in one place and size through idle, holding, inspection, running and stopped;
   what is around it comes and goes. No animation touches it, and after a stop everything else waits two frames.
 - **Every colour is a sticker's and means one thing**: red hold and DNF, green go and done, yellow best, orange +2 and
@@ -29,10 +29,10 @@ npm run window               # beside it: the same page in a WebKit window with 
 
 | Moment | What answers |
 |---|---|
-| Hold, ready | the light and the time turn red, then green; a bar fills for exactly the hold time |
+| Hold, ready | the time turns red, then green; a bar fills for exactly the hold time |
 | Start | the panels leave, the camera card grows to the window, the time gets a slab of glass |
 | Stop | the time, then the panels, the new row, averages whose digits roll |
-| New best | a yellow wave through the light, "New best" and by how much |
+| New best | "New best" with nine yellow stickers, and by how much |
 | +2, DNF | the switch slides and takes the colour; averages and "New best" follow |
 | To a solve and back | the time travels from its row, or from the timer, into the page's title |
 | Reconstruct ends | the found moves drop into place one after another; elsewhere, a toast with Open |
@@ -70,7 +70,7 @@ times too large at 150% and lay over "New best" and the hint. No font size may b
 |---|---|---|
 | [Base UI](https://base-ui.com) 1.10.0 (`@base-ui/react`) | MIT | Dialogs, menus, selects, sliders, switches, tabs, toasts and tooltips without a look of their own: focus, keys and screen readers are done, the styling is ours. The only new package (with its own `@floating-ui`, MIT). |
 | View Transitions, `linear()` springs, `@supports` | the browser's | Animation runs beside the page's script, not in it, and adds nothing to download. |
-| Rolling digits, the light, the sliding thumbs | ours | A few lines each. |
+| Rolling digits, the sliding thumbs | ours | A few lines each. |
 
 Not taken: NumberFlow (MIT) writes a `<style>` element, which the engine's Content-Security-Policy forbids; a
 JavaScript animation library, as the browser does all that is used here; fonts, as the Mac's own has the wide digits.

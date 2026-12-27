@@ -174,7 +174,7 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   waits for cameras. Python opens the camera, never the page. The server refuses requests other sites make
   (`server.py` `_guard`). `video_gb` (0 in a checkout: keep all) deletes the oldest videos.
   `analytics/transfer.py` copies solves in from another folder.
-  Its look is `docs/design/ui-refresh.md`: `light.ts` (the cube's top face, out of focus, behind everything), `look.ts` (light or
+  Its look is `docs/design/ui-refresh.md`: a plain ground behind glass, `look.ts` (light or
   dark, glass, motion: engine settings, as the page's port changes), `moments.ts` (new best, reconstruction ended). Rules:
   the time never moves and nothing animates it; after a stop all else waits two frames (`late.ts`); never `url()` in
   `backdrop-filter` (WebKit drops the whole filter); glass on an empty layer (`.glass::before`); striped = hands still,

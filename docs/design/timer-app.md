@@ -329,7 +329,7 @@ z front, piece units). A clockwise quarter turn is -90 degrees about `axis`.
 
 | Part | Files |
 |---|---|
-| Web page | `web/` (React + TypeScript: `src/store.ts` state, `actions.ts` requests, `keys.ts` input, `clock.ts` the timer's text, `solve-model.ts` and `player.ts` the replay, `analytics.ts` the analytics page's averages, `look.ts` and `light.ts` its look, `moments.ts` what gets a reaction, `components/` on Base UI; `mock/` for `?mock`) |
+| Web page | `web/` (React + TypeScript: `src/store.ts` state, `actions.ts` requests, `keys.ts` input, `clock.ts` the timer's text, `solve-model.ts` and `player.ts` the replay, `analytics.ts` the analytics page's averages, `look.ts` its look, `moments.ts` what gets a reaction, `components/` on Base UI; `mock/` for `?mock`) |
 | Mac app | `native/app` (window, menu, engine), `packaging/macos/build_app.sh` |
 | Server and timer | `src/mlcube/web/` (`server.py`, `timer.py`, `controller.py`, `recorder.py`, `settings.py`), `scripts/cube_timer.py` |
 | Scrambles, stats, sessions, CFOP stages, what solves are made of | `src/mlcube/analytics/scramble.py`, `stats.py`, `cfop.py`, `breakdown.py`, sessions in `analytics/history.py` |
