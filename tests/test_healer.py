@@ -698,8 +698,7 @@ def test_a_late_report_of_an_earlier_run_of_the_same_stage_is_not_taken(tmp_path
     _drain(queue)
 
 
-def test_a_new_attempt_of_the_same_stage_starts_the_bar_again(tmp_path, monkeypatch):
-    # the video did not heal: healing the live trace reports from 0 with a newer Progress
+def test_once_checking_the_step_does_not_go_back(tmp_path, monkeypatch):
     sink = Queue()
     monkeypatch.setattr(healer, "_PROGRESS", sink)
     sid = _solve(tmp_path, "20261219_100000")
@@ -709,19 +708,61 @@ def test_a_new_attempt_of_the_same_stage_starts_the_bar_again(tmp_path, monkeypa
     queue.poll()
     assert stages.reported["healing"].wait(5)
     queue.poll()
-    first = queue._run.made
-    assert queue.snapshot()["progress"]["fraction"] == 0.5
-    later = first + 1.0
-    sink.put((sid, "healing", later, 0.1, "pass 1 of 3 · from the live reading"))
-    sink.put((sid, "healing", first, 0.97, "verifying"))  # the first attempt's, come late
+    p, made = queue.snapshot()["progress"], queue._run.made
+    assert (p["fraction"], p["step"]) == (0.5, "verifying")
+    sink.put((sid, "healing", made, 0.6, "pass 1 of 3 · from the live reading"))
+    sink.put((sid, "healing", made, 0.55, "behind"))  # never back
     queue.poll()
     p = queue.snapshot()["progress"]
-    assert (p["fraction"], p["text"]) == (0.1, "pass 1 of 3 · from the live reading")
-    sink.put((sid, "healing", later, 0.05, "behind"))  # never back within an attempt
-    queue.poll()
-    assert queue.snapshot()["progress"]["fraction"] == 0.1
+    assert (p["fraction"], p["step"]) == (0.6, "verifying")
     stages.go["healing"].set()
     _drain(queue)
+
+
+@pytest.mark.parametrize(
+    "answers, retry, made",
+    [
+        ([0.99, 0.99], False, 2),  # explained well: the video's moves and the live ones
+        ([0.80, 0.80, 0.90, 0.80], False, 4),  # poorly: two more ways
+        ([0.80, 0.80, 0.99], False, 3),  # the first of them explains it well
+        ([None, None, None, None, 0.99], False, 5),  # nothing solved until the live reading
+        ([0.90] * 7, "unsure", 7),  # a surer one is looked for: every attempt there is
+    ],
+)
+def test_one_bar_for_all_attempts(tmp_path, monkeypatch, answers, retry, made):
+    """However many attempts a healing takes, its progress only grows, and once there is an
+    answer the rest is checking it."""
+    record = SolveRecord(MOVES, start_state=SOLVED)
+    if retry:
+        record.healing = {"status": "unsure", "models": MODELS.name}
+    path = SolveHistory(tmp_path).add(record, _trace())
+    _trace(models="turn_v6 + seq_v4 tta").save(video_trace_path(path))
+    monkeypatch.setattr(healer, "with_stickers", lambda live, video: live)
+    left, reports = list(answers), Queue()
+    monkeypatch.setattr(healer, "_PROGRESS", reports)
+    monkeypatch.setattr(healer, "PROGRESS_EVERY", 0.0)
+    first = Progress.__init__.__defaults__
+    monkeypatch.setattr(Progress.__init__, "__defaults__", (0.0, *first[1:]))
+
+    def fake_heal(record, trace, settings=None, progress=None):
+        for f, text in ((0.0, "preparing"), (0.5, "pass 1 of 3"), (0.95, "verifying")):
+            progress(f, text)
+        got = left.pop(0)
+        stats = {} if got is None else {"explained": got}
+        return Healing(record.moves, 0.5, got is not None, "", stats=stats)
+
+    monkeypatch.setattr(heal_module, "heal", fake_heal)
+    healer.heal_stage(str(path), MODELS, retry=bool(retry))
+    assert len(answers) - len(left) == made
+    got = [reports.get_nowait() for _ in range(reports.qsize())]
+    assert len({r[2] for r in got}) == 1  # one Progress
+    fractions = [r[3] for r in got]
+    assert fractions == sorted(fractions) and 0.75 < fractions[-1] < 1.0
+    checking = [r[4].startswith("verifying") for r in got]
+    solved = next(i for i, x in enumerate(answers) if x is not None)
+    assert checking.index(True) == min(3 * (solved + 1), len(got) - 1) and all(
+        checking[checking.index(True) :]
+    )
 
 
 def test_time_stopped_for_an_attempt_does_not_count(tmp_path, monkeypatch):
@@ -818,10 +859,8 @@ def test_a_retry_tries_other_settings_until_one_reaches_solved(tmp_path, monkeyp
     assert info["note"].endswith("healed on retry: healing 4.0's assumptions")
     got = [reports.get_nowait() for _ in range(reports.qsize())]
     texts = [r[4] for r in got]
-    assert texts[0] == "try 1 of 4 · pass 1 of 3"
-    assert "try 2 of 4 · pass 1 of 3 · from the live reading" in texts
-    assert "try 3 of 4 · pass 1 of 3 · healing 4.0's assumptions" in texts
-    assert len({r[2] for r in got}) == 3  # each attempt its own Progress: the bar starts again
+    assert texts[0] == "pass 1 of 3" and "pass 1 of 3 · healing 4.0's assumptions" in texts
+    assert len({r[2] for r in got}) == 1  # one Progress for all: the bar goes on
     seen.clear()  # without a video: no other reading to try
     video_trace_path(path).unlink()
     healer.heal_stage(str(path), MODELS, retry=True)

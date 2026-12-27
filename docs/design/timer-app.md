@@ -26,7 +26,8 @@ The engine is one Python process. In a checkout `scripts/cube_timer.py --camera 
 and opens the browser at `http://127.0.0.1:8765/`. The Mac app runs it with `--app`: on any free
 port, told on a line `page <address>`; the app's window then opens that address. The engine ends
 when its standard input is closed, so it never outlives the app. The page has no access to the app:
-it asks by opening `fastqubes:import`, `fastqubes:restart` or `fastqubes:log`, and hears from the
+it asks by opening `fastqubes:import`, `fastqubes:restart` or `fastqubes:log`, says how it looks with
+`fastqubes:look-<chosen>-<shown>` (`look-system-dark`; the window's own top follows), and hears from the
 menu as page events (`fastqubes:settings`, `fastqubes:shortcuts`, `fastqubes:import` with a folder).
 
 Threads and processes of the engine:
@@ -115,11 +116,14 @@ from inspection keeps `solved`.
 
 Settings (`settings.json`, defaults): `{"inspection": false, "hold_time": 0.3,
 "start_mode": "scramble", "solve_display": "camera", "camera": null, "view": "overhead",
-"video_gb": 0, "heal_mode": null}`. `camera` is a name (null: the first one); `camera` and `view`
+"video_gb": 0, "heal_mode": null, "theme": "system", "glass": true, "reduce_motion": false}`. `camera` is a name (null: the first one); `camera` and `view`
 cannot be changed during a solve. `video_gb`: the oldest videos are deleted above it (0: all are kept; a newly
 installed app starts with 5). `heal_mode`: `"auto"` queues every new solve for healing, `"manual"` only
 what the person asks for; null: not asked yet, which works as manual, and the page shows its welcome
 screen (`web/src/components/welcome.tsx`) in place of the app until its Continue has saved a choice.
+`theme` (`system`, `light`, `dark`), `glass` (false: solid panels) and `reduce_motion` (true: always; false:
+as the Mac says) are how the page looks (`web/src/look.ts`); the engine keeps them, as the page's port, and with it what a
+browser would keep, changes with every start.
 `live.camera_error` in the snapshot says why there is no picture.
 
 ## HTTP API
@@ -147,6 +151,7 @@ All JSON. Solve ids are the record file's stem (`solve_20261219_160501`).
 | `GET /api/solves/<id>` | detail (below) |
 | `POST /api/solves/<id>` | `{"penalty": "" / "+2" / "DNF"}` |
 | `POST /api/solves/<id>/heal` | `{"action": "start"}` (default; the page's Reconstruct, Retry, Reconstruct again) or `{"action": "stop"}` (Stop, Cancel) -> detail; 400 when it cannot be healed or healing is off |
+| `POST /api/solves/<id>/marks` | `{"start", "mark": "right" / "wrong" / ""}`: what the person said of a moment in doubt (`doubts` below, by its `start`) -> detail; 400 when there is no such moment |
 | `DELETE /api/solves/<id>` | delete record, trace, video and its place in the healing queue (a healing under way is ended) |
 | `GET /api/analytics?session=<id>` | the analytics page's solves (below) |
 | `GET /api/cube` | the cube model for the page's 3D cube (below) |
@@ -202,12 +207,12 @@ version 1 file, filled by the app itself, is not taken). A solve with a video is
 twice, from the moves read again from it and from those read live, both with the colours the video
 shows; when neither explains 97% of the video, in two more ways (`ui.healer.OTHERWISE`). The answer
 that explains most of the video is kept. When none reaches solved it is
-healed from the live reading alone. Each time the bar starts again ("· from the live moves",
-"· from the live reading" in its text). A Retry heals as usual and, when that fails again, tries
-`ui.healer.RETRIES` in turn (healing 4.0's assumptions, video then live), with "try k of n" in the
-progress text; the same healing of the same trace gives the same answer. A Retry of an `unsure`
-solve makes every attempt until one is verified, else keeps the most confident. Each attempt reports
-with a `Progress` of its own: the queue takes a newer attempt's reports from 0. Stop / Cancel, a delete or a manual DNF take the solve out: its worker
+healed from the live reading alone. A Retry heals as usual and, when that fails again, tries
+`ui.healer.RETRIES` in turn (healing 4.0's assumptions, video then live); the same healing of the
+same trace gives the same answer. A Retry of an `unsure` solve (the page says Reconstruct again) makes
+every attempt until one is verified, else keeps the most confident. However many attempts there are,
+they fill one bar, which never goes back: each gets a share of what is left, by the attempts known to
+come (`heal_stage`), and once there is an answer the step is `verifying`, "Check" on the page, and stays so. Stop / Cancel, a delete or a manual DNF take the solve out: its worker
 process is killed at once (SIGKILL, even while stopped for an attempt) and the next solve starts
 in a new one; nothing of it is written.
 
@@ -229,12 +234,14 @@ in a new one; nothing of it is written.
   `healing`): the one worked on, null when nothing runs (paused before it started, or empty).
 - `paused`: something waits and an attempt is under way (the worker is stopped meanwhile).
 - `progress` (null when nothing runs): `stage`; `step` is `reading`, `healing` or `verifying`
-  (the healing text starts with "verifying" once the search is over); `stages`: this solve's
+  (the healing text starts with "verifying": there is an answer, and it is checked or a better one
+  looked for; the step never goes back); `stages`: this solve's
   stages in this turn (`["healing"]` when its video has no reading to do); `fraction`: of the
   stage, from the worker (`moves.offline.reread` / `moves.heal.heal` `progress` callbacks,
   `ui.healer.Progress`: a few reports a second, never back); `overall`: of the solve, time spent
   over time spent and left, never back; `text`: the stage's own words ("frame 756 of 1800",
-  "pass 2 of 3 · stretch 41 of 96", "verifying"); `elapsed`: seconds worked on the solve (both
+  "pass 2 of 3 · stretch 41 of 96", "verifying"), for the log and for looking into it: the page does
+  not show them; `elapsed`: seconds worked on the solve (both
   stages, time stopped for attempts not counted); `left`: rough seconds to its end (the stage at
   its rate so far, blended with how long stages usually take: the median of the last 20, at first
   the records' `healing.seconds` or 120 s; plus a healing while reading).
@@ -264,7 +271,17 @@ removed list), `outcome` (`{"solved", "out_of_place"}`), `stages` (below), `stat
 from the video's start to the timer start), `video_frames` (when the video's frames were taken: `{"count",
 "marks": [[frame, seconds from the timer start]]}`, straight lines between the marks, within 0.01 s; null
 without `<stem>.frames.npy`), `scramble`, `start_check`, `heal_why_not` (why it cannot
-be healed, or null).
+be healed, or null), `doubts` (below).
+
+Doubts (`analytics/doubts.py`; null unless the healed moves are shown): `{"moments": [{"start", "end", "first",
+"last", "mark"}], "wide"}`. The stretches whose moves could also have been others
+(`healing.verification.unsure`): those of at most 4 moves and 3 s are `moments`, which the page asks about one by
+one beside the video ("Is this what you did?"), `first` to `last` being their moves and `mark` the answer (`"right"`,
+`"wrong"`, null); `wide` is the share of the moves in longer ones. The answers are saved in the record as
+`healing.marks` (`[{"start", "end", "mark"}]`, capture times) and go when the solve is healed again.
+
+**`verified` and `unsure` are the engine's words**, for training and the queue. People read "Reconstructed" for both,
+with the moments to check when there are any, and "Could not be reconstructed" when no answer was found or taken.
 
 Stages (`analytics/cfop.py`, from the held start state and the best moves): `[{"name": "Cross" /
 "F2L 1" .. "F2L 4" / "OLL" / "PLL", "start", "end", "moves", "tps", "recognition"}]`, times
@@ -305,7 +322,7 @@ z front, piece units). A clockwise quarter turn is -90 degrees about `axis`.
 
 | Part | Files |
 |---|---|
-| Web page | `web/` (React + TypeScript: `src/store.ts` state, `actions.ts` requests, `keys.ts` input, `clock.ts` the timer's text, `solve-model.ts` and `player.ts` the replay, `analytics.ts` the analytics page's averages, `components/`; `mock/` for `?mock`) |
+| Web page | `web/` (React + TypeScript: `src/store.ts` state, `actions.ts` requests, `keys.ts` input, `clock.ts` the timer's text, `solve-model.ts` and `player.ts` the replay, `analytics.ts` the analytics page's averages, `look.ts` and `light.ts` its look, `moments.ts` what gets a reaction, `components/` on Base UI; `mock/` for `?mock`) |
 | Mac app | `native/app` (window, menu, engine), `packaging/macos/build_app.sh` |
 | Server and timer | `src/mlcube/web/` (`server.py`, `timer.py`, `controller.py`, `recorder.py`, `settings.py`), `scripts/cube_timer.py` |
 | Scrambles, stats, sessions, CFOP stages, what solves are made of | `src/mlcube/analytics/scramble.py`, `stats.py`, `cfop.py`, `breakdown.py`, sessions in `analytics/history.py` |

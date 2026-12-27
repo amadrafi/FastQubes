@@ -9,7 +9,7 @@ import urllib.request
 import pytest
 
 from mlcube.analytics.history import SolveHistory
-from mlcube.analytics.solve import SolveRecord
+from mlcube.analytics.solve import SolveRecord, TimedMove
 from mlcube.web.server import MAX_BODY, TimerServer, _steady, parse_range
 
 from .test_timer_app import SCRAMBLES, _at, _run, _state, make  # noqa: F401 (fixture)
@@ -148,6 +148,30 @@ def _solve_through_http(app, base):
     _run(app, 3.2)
     app.settle()
     return app.snapshot()["last_solve"]
+
+
+def test_moments_in_doubt_are_marked(served):
+    app, base = served
+    sid = _solve_through_http(app, base)
+    path = app.solve_path(sid)
+    record = SolveRecord.load(path)
+    at = record.start + 0.5
+    record.healed = [TimedMove("R", at, at + 0.2)]
+    record.healing = {"status": "unsure", "verification": {"unsure": [[at, at + 0.2]]}}
+    record.save(path)
+    url = base + f"/api/solves/{sid}"
+    moment = _call(url)[1]["doubts"]["moments"][0]
+    assert moment == {"start": 0.5, "end": 0.7, "first": 0, "last": 0, "mark": None}
+    status, detail, _ = _call(url + "/marks", "POST", {"start": 0.5, "mark": "wrong"})
+    assert status == 200 and detail["doubts"]["moments"][0]["mark"] == "wrong"
+    assert SolveRecord.load(path).healing["marks"][0]["mark"] == "wrong"
+    for bad in (
+        {"start": 9, "mark": "right"},
+        {"start": 0.5, "mark": "x"},
+        {"start": "0.5", "mark": "right"},
+        {},
+    ):
+        assert _call(url + "/marks", "POST", bad)[0] == 400
 
 
 def test_solves_sessions_penalties_and_videos(served):

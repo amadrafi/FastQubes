@@ -19,6 +19,9 @@ def test_defaults_without_a_file(tmp_path):
         "view": "overhead",
         "video_gb": 0,  # nothing is deleted unless asked for
         "heal_mode": None,  # the page asks
+        "theme": "system",
+        "glass": True,
+        "reduce_motion": False,
     }
 
 
@@ -53,6 +56,10 @@ def test_update_saves_and_loads(tmp_path):
         {"heal_mode": "always"},
         {"heal_mode": True},
         {"heal_mode": ["auto"]},
+        {"theme": "blue"},
+        {"theme": ["dark"]},
+        {"glass": 1},
+        {"reduce_motion": "yes"},
     ],
 )
 def test_bad_values_change_nothing(tmp_path, bad):

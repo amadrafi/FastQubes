@@ -5,7 +5,7 @@ import { syncClocks } from './clock';
 import { confirmDialog, promptDialog, toast } from './components/dialogs';
 import { fmtResult, sentence } from './format';
 import { get, neighbours, session, sessionId, set, phaseOf } from './store';
-import type { Penalty, Session, Settings, Snapshot, Stats, Summary } from './types';
+import type { Detail, Mark, Penalty, Session, Settings, Snapshot, Stats, Summary } from './types';
 
 // ---- live updates -------------------------------------------------------------------------------
 
@@ -176,6 +176,15 @@ export const healSolve = (id: string, action: 'start' | 'stop') =>
     onSnapshot(await api<Snapshot>('GET', '/api/state')); // the queue at once, not at the next event
     await loadSolves();
   });
+
+/** What the person said of a moment in doubt; the solve as it is then, or null when it failed. */
+export async function markMoment(id: string, start: number, mark: Mark | ''): Promise<Detail | null> {
+  let got: Detail | null = null;
+  await attempt('Could not save the answer', async () => {
+    got = await api<Detail>('POST', `/api/solves/${id}/marks`, { start, mark });
+  });
+  return got;
+}
 
 /** Asks for the healing of several solves, first to last. */
 export const healSolves = (ids: string[]) =>
