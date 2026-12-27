@@ -265,7 +265,7 @@ function detail(s) {
     stages: tp.stages,
     stats: tp.stats,
     video: s.video,
-    video_offset: s.video ? 2.0 : 0,
+    video_offset: s.video ? s.inspection ?? 0.4 : null,
     scramble: tp.scramble,
     start_check: check,
   };

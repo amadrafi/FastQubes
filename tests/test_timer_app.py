@@ -736,6 +736,9 @@ def test_solve_detail_has_what_the_page_needs(make):
     assert d["read"] == d["moves"]
     assert d["video"] == f"/video/{sid}.mp4"
     assert d["video_offset"] == pytest.approx(0.5, abs=0.02)
+    marks = d["video_frames"]["marks"]  # the video's first and last frame, on the timer's clock
+    assert marks[0] == [0, pytest.approx(-0.5, abs=0.02)]
+    assert marks[-1][0] == d["video_frames"]["count"] - 1
     assert d["held_state"] == HOLD.orient(_state(SCRAMBLES[0]))
     assert d["outcome"] == {"solved": False, "out_of_place": d["outcome"]["out_of_place"]}
     assert d["stages"] is None  # the moves do not solve this cube

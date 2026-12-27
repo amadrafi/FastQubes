@@ -7,15 +7,17 @@ import type { SolveModel } from './solve-model';
 
 export const SPEEDS = [0.25, 0.5, 1, 2];
 const STEP_MS = 200; // how long a stepped move takes to turn on screen
+const JUMP = 0.12; // seconds the video may be from the clock before the clock jumps to it
 
 export interface View {
   playing: boolean;
   rate: number;
   current: number; // the move under way or last done, -1: none
+  before: boolean; // before the solve: the inspection
 }
 
 export class Player {
-  view: View = { playing: false, rate: 1, current: -1 };
+  view: View = { playing: false, rate: 1, current: -1, before: false };
   cube: Cube3D | null = null;
   onToggleList: () => void = () => {};
   private model: SolveModel | null = null;
@@ -26,6 +28,7 @@ export class Player {
   private anim: { index: number; from: number; to: number; began: number; target: number } | null = null;
   private dragging = false;
   private resume = false;
+  private wanted: number | null = null; // where the video goes once it is done with the last jump
   private raf = 0;
   private lastFrame = 0;
   private listeners = new Set<() => void>();
@@ -51,7 +54,7 @@ export class Player {
 
   private show(part: Partial<View>) {
     const next = { ...this.view, ...part };
-    if (next.playing === this.view.playing && next.rate === this.view.rate && next.current === this.view.current) return;
+    if ((Object.keys(next) as (keyof View)[]).every((k) => next[k] === this.view[k])) return;
     this.view = next;
     for (const f of this.listeners) f();
   }
@@ -74,6 +77,7 @@ export class Player {
     }
     this.video = video;
     this.videoOk = false;
+    this.wanted = null;
   }
 
   videoReady() {
@@ -81,15 +85,41 @@ export class Player {
     this.videoOk = true;
     this.video.playbackRate = this.view.rate;
     this.seek(this.t, false);
-    if (this.view.playing) this.video.play().catch(() => this.setPlaying(false));
+    if (this.view.playing && !this.videoOver()) this.video.play().catch(() => this.setPlaying(false));
   }
 
   videoFailed() {
     this.videoOk = false;
+    this.wanted = null;
+  }
+
+  /** The video shows a picture it was sent to: on to the newest place asked for meanwhile. */
+  videoSeeked() {
+    const t = this.wanted;
+    this.wanted = null;
+    if (t !== null) this.sendVideo(t);
+  }
+
+  /** Whether the solve's time is past the video's last picture (moves can end after the timer). */
+  private videoOver(): boolean {
+    const length = this.video!.duration;
+    return length > 0 && this.model!.toVideo(this.t, length) >= length - 0.02;
+  }
+
+  /** A jump while the last one is still loading would hold up both: only the newest is made. */
+  private sendVideo(t: number) {
+    const v = this.video;
+    if (!v || !this.videoOk) return;
+    if (v.seeking) {
+      this.wanted = t;
+      return;
+    }
+    const length = Number.isFinite(v.duration) ? v.duration : 0;
+    v.currentTime = Math.max(0, Math.min(length || Infinity, this.model!.toVideo(t, length)));
   }
 
   videoPaused() {
-    if (this.view.playing && !this.dragging && this.videoOk) this.setPlaying(false);
+    if (this.view.playing && !this.dragging && this.videoOk && !this.video?.ended) this.setPlaying(false);
   }
 
   // ---- playing ------------------------------------------------------------------------------------
@@ -107,8 +137,9 @@ export class Player {
     this.anim = null;
     this.show({ playing });
     if (!this.video || !this.videoOk) return;
-    if (playing) this.video.play().catch(() => this.show({ playing: false }));
-    else this.video.pause();
+    if (!playing) this.video.pause();
+    // Played at its end a video would start over: the moves after it are shown without it.
+    else if (!this.videoOver()) this.video.play().catch(() => this.show({ playing: false }));
   }
 
   toggle = () => this.setPlaying(!this.view.playing);
@@ -121,10 +152,7 @@ export class Player {
     this.t = Math.max(m.tMin, Math.min(m.tMax, t));
     if (clearPin) this.pinned = null;
     this.anim = null;
-    if (this.video && this.videoOk) {
-      const end = Number.isFinite(this.video.duration) ? this.video.duration : Infinity;
-      this.video.currentTime = Math.max(0, Math.min(end, this.t + (m.detail.video_offset || 0)));
-    }
+    this.sendVideo(this.t);
     this.draw();
   }
 
@@ -134,7 +162,7 @@ export class Player {
     if (!m) return;
     const k = Math.max(0, Math.min(m.moves.length, count));
     if (this.view.playing) this.setPlaying(false);
-    this.seek(k > 0 ? m.moves[k - 1].end : m.tMin);
+    this.seek(k > 0 ? m.moves[k - 1].end : m.tFirst);
     this.pinned = k;
     this.draw();
   }
@@ -194,8 +222,15 @@ export class Player {
       return;
     }
     if (!this.view.playing || this.dragging) return;
-    if (this.video && this.videoOk) this.t = this.video.currentTime - (m.detail.video_offset || 0);
-    else this.t += dt * this.view.rate;
+    this.t += dt * this.view.rate;
+    const v = this.video;
+    if (v && this.videoOk && !v.ended && !this.videoOver()) {
+      // The clock runs on its own, so that the cube turns smoothly between the video's pictures,
+      // and keeps to the video. It waits while the video loads.
+      const off = v.seeking || this.wanted !== null ? null : m.fromVideo(v.currentTime, v.duration) - this.t;
+      if (off === null || v.readyState < 3) this.t -= dt * this.view.rate;
+      else this.t += Math.abs(off) > JUMP * Math.max(1, this.view.rate) ? off : off * 0.1;
+    }
     if (this.t >= m.tMax) {
       this.t = m.tMax;
       this.setPlaying(false);
@@ -209,8 +244,8 @@ export class Player {
     const pin = this.pinned;
     const now = pin === null ? m.at(this.t) : { current: pin - 1, state: m.states[pin], turn: null };
     this.cube?.setState(now.state, now.turn);
-    this.show({ current: now.current });
-    const t = pin === null ? this.t : pin > 0 ? m.moves[pin - 1].end : m.tMin;
+    const t = pin === null ? this.t : pin > 0 ? m.moves[pin - 1].end : m.tFirst;
+    this.show({ current: now.current, before: t < 0 });
     for (const f of this.drawers) f(t, now.current);
   }
 

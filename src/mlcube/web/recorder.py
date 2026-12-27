@@ -50,6 +50,27 @@ def load_times(video: str | Path) -> np.ndarray | None:
         return None
 
 
+def frame_marks(times: np.ndarray, start: float, off: float = 0.01) -> list[list[float]]:
+    """When the frames of a video were taken, for the page: ``[frame, seconds after start]`` of as
+    few frames as say it for all the others within ``off`` seconds, on straight lines between them.
+    The file plays at a steady rate; frames dropped or late would move all after them."""
+    t = np.asarray(times, float) - start
+    if not len(t):
+        return []
+    marks, first = [0], 0
+    low, high = -np.inf, np.inf  # the slopes that still pass every frame since ``first`` closely
+    for i in range(1, len(t)):
+        slope = (t[i] - t[first]) / (i - first)
+        if not low <= slope <= high:
+            marks.append(i - 1)
+            first, low, high = i - 1, -np.inf, np.inf
+        low = max(low, (t[i] - off - t[first]) / (i - first))
+        high = min(high, (t[i] + off - t[first]) / (i - first))
+    if marks[-1] != len(t) - 1:
+        marks.append(len(t) - 1)
+    return [[k, round(float(t[k]), 4)] for k in marks]
+
+
 def prune_videos(folder: str | Path, limit: float, keep: set[str] | frozenset = frozenset()) -> int:
     """Delete the oldest solve videos (and their frame times) of ``folder`` until those left fit
     in ``limit`` bytes. The newest one and the solves in ``keep`` (their ids) always stay, and so

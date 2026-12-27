@@ -6,14 +6,12 @@ solve is reconstructed. This says why they failed and what version 0.3.4 does ab
 
 ## Why they failed
 
-1. **Healing was given too few colours.** The top was read well (99% of its stickers right while the
-   scramble was still known). Of the side towards the camera about 1 sticker in 9 was read during a
-   solve: it was cut out as a straight strip between the top face and the detector's box, which is
-   wrong as soon as the cube is turned in the picture, and a camera in front of the solver sees two
-   or three whole faces.
-2. **Clear pictures were thrown away.** Stickers were left out wherever the sequence model thought a move
-   might be near. Where it is unsure, that is everywhere: of five sharp frames of a still cube
-   (`20261227_165259`, 4.30-4.44 s) one sticker was left.
+1. **Clear pictures were thrown away.** This is the main cause. Stickers were left out wherever the sequence model thought
+   a move might be near, and where it is unsure, that is everywhere: of five sharp frames of a still cube
+   (`20261227_165259`, 4.30-4.44 s) one sticker was left. At the desk at 30 fps 4.2 of the top's 9 stickers were kept per look; now 8.8.
+2. **The side was read badly.** It was cut out as a straight strip between the top face and the detector's box, which is
+   wrong as soon as the cube is turned in the picture. Reading it right adds less than first thought: 1.2-1.3 side stickers a look
+   became 1.3-1.8, as fingers cover most of it.
 3. **One lost moment ends it.** In six failed solves healing followed the cube, lost it at one point,
    mostly in the cross, and never came back: every later picture contradicted what it thought.
 4. **The move model knows one angle.** On the built-in camera 12% of the moves heard were F, 5-7% at
@@ -70,6 +68,15 @@ whose every sticker the answer accounts for, over the solves both take to solved
 the answers fit, not that they are right. Two solves stay under 90% (`154219` 85%, `154408`): their answers are
 probably wrong in part. None is verified; 7 of the 55 are 50% sure or more. Healing took 88 s (median, at most 226 s,
 three at a time), reading the video again 14-40 s.
+
+Which part does it: one healing of each of the 29 solves at 30 fps, from the video's moves, with only the stickers changed:
+
+| Healing is given | Solved |
+|---|---|
+| 0.3.3's stickers | 7 |
+| every side through the pose, only where the move model hears nothing (`calm`) | 22 |
+| the top alone, in every still picture | 27 |
+| every side, in every still picture | 28 |
 
 A wrong scramble never heals: 30 attempts on 15 solves with another solve's scramble, none solved (with the
 prototype of this).

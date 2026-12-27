@@ -182,7 +182,7 @@ solves of the 11 real ones are 2-5% sure, so they count for nothing.)
   solves. Not worth a new turn model by itself.
 - **The sequence model alone gives nearly all of the gain**, and is one small file to change. It is the one to consider shipping.
   First check it the way the app reads: 8 versions from the video, then the live trace, at 60 fps above all, because live it was less sure.
-- **The 11 real solves stay at 5-6 whatever reads them.** What stops them is not known. They are read worse than thinned ones only if
+- **The 11 real solves stay at 5-6 whatever reads them.** What stops them was not known then (it is now: `docs/design/sticker-pose.md`). They are read worse than thinned ones only if
   something else differs. The detector on the plain last layer was one candidate; it is not that (next section).
 
 #### The new detector and the candidate, as the app reads (26 December 2026)
@@ -201,11 +201,19 @@ video. The fallback uses the live trace as it was recorded, so with the old dete
 
 - **Together they do no harm at 60 fps** and read live better at both rates. Over all 43 solves 27 -> 30 (4 won, 1 lost that was 1% sure): could be luck.
 - **Real 30 fps solves are still not fixed.** 8 of the 13 fail with today's models and 6 of those in all four columns, so
-  the lost cube was not the reason. What the candidate wins there is under 10% sure. The next thing to find out is what is different in those.
+  the lost cube was not the reason. What the candidate wins there is under 10% sure. The next thing to find out is what is different in those
+  (found on 27 December, next section).
 - The app keeps a video answer that solves, however unsure. With the candidate alone `154445` kept one under 1% sure where
   the live trace gave 65% before. Trying the live trace too when the video's answer is unsure looks worthwhile.
 
 **Built in**: `cube_det_v4` and the candidate, as `seq_v5`, from version 0.3.3 on.
+
+#### Why real 30 fps solves still failed (27 December 2026)
+
+Not the moves alone: healing got too few of the colours the video shows. Read through the cube's pose, and kept wherever
+the picture is still, they take 29 of 29 real 30 fps solves to solved where 0.3.3 takes 13, with the same models (version 0.3.4;
+`docs/design/sticker-pose.md`, `docs/findings/every-sticker.html`). The app now also heals from the live moves each time
+and keeps the answer that explains more of the video, which settles the point about `154445` above.
 
 The clips in the training scripts:
 
@@ -225,7 +233,7 @@ threshold (0.05 instead of 0.35) brings back about half of them. It is no matter
 
 ## Not known yet
 
-- The user's camera: model, measured rate, light, angle. One of their solves (`.json`, `.npz`, `.mp4`) would show
+- The user's camera: model, measured rate, light, angle (0.3.4 no longer depends on the angle as much). One of their solves (`.json`, `.npz`, `.mp4`) would show
   whether this is all of it.
 - Whether imitated 30 fps matches a real 30 fps webcam (compression, shutter, rolling shutter). The clips of 21
   November really ran at 33-40 fps, but none of them shows turning at solving speed with known moves.
