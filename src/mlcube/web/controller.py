@@ -53,7 +53,7 @@ from mlcube.state.inference import CORNER_FACELETS, EDGE_FACELETS
 from mlcube.ui.app import COLOURS, StageTimes, TurnTracking, scan_palette
 from mlcube.ui.healer import NEW, WAITING, healable, video_trace_path
 from mlcube.web.check import StartCheck, TurnWatch
-from mlcube.web.recorder import frame_times_path, prune_videos
+from mlcube.web.recorder import frame_marks, frame_times_path, load_times, prune_videos
 from mlcube.web.settings import SettingsStore
 from mlcube.web.timer import ATTEMPT, CANCEL, HOLD, START, STOP, Result, Timer
 
@@ -907,6 +907,10 @@ class TimerApp:
         offset = None
         if record.start is not None and record.video_start is not None:
             offset = record.start - record.video_start
+        times = load_times(path.with_name(record.video)) if summary["video"] else None
+        frames = None
+        if times is not None and len(times) > 1 and record.start is not None:
+            frames = {"count": len(times), "marks": frame_marks(times, record.start)}
         queue = self.queue
         return {
             **summary,
@@ -921,6 +925,7 @@ class TimerApp:
             "stats": stats,
             "video": f"/video/{record.video}" if summary["video"] else None,
             "video_offset": offset,
+            "video_frames": frames,
             "scramble": record.scramble,
             "start_check": record.start_check,
         }

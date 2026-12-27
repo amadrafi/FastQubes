@@ -7,7 +7,13 @@ import cv2
 import numpy as np
 import pytest
 
-from mlcube.web.recorder import Recorder, frame_times_path, load_times, prune_videos
+from mlcube.web.recorder import (
+    Recorder,
+    frame_marks,
+    frame_times_path,
+    load_times,
+    prune_videos,
+)
 
 
 def _frame(i: int) -> np.ndarray:
@@ -100,3 +106,14 @@ def test_the_oldest_videos_go_when_there_are_more_than_the_limit(tmp_path):
     assert len(list(tmp_path.glob("*.json"))) == 5 and (tmp_path / "holiday.mp4").exists()
     assert prune_videos(tmp_path, 1) == 2  # the newest stays whatever the limit
     assert [p.stem for p in tmp_path.glob("solve_*.mp4")] == [stems[4]]
+
+
+def test_a_few_marks_say_when_every_frame_was_taken():
+    rng = np.random.default_rng(3)
+    times = 50 + np.arange(400) / 30 + rng.uniform(-0.003, 0.003, 400)
+    times[120:] += 0.5  # the encoder fell behind here: 15 frames lost
+    marks = frame_marks(times, 57.0)
+    at, seconds = np.array(marks).T
+    assert at[0] == 0 and at[-1] == 399 and len(marks) < 12
+    assert np.abs(np.interp(np.arange(400), at, seconds) - (times - 57)).max() <= 0.0101
+    assert frame_marks(times[:0], 57.0) == []

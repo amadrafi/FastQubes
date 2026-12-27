@@ -711,8 +711,10 @@ body.focus[data-phase="ready"] .cancel-btn { display: inline-flex; }
   text-overflow: clip;
 }
 .tl-stage.s1 { background: #1f1f1c; }
+.tl-inspection { border-style: dashed; background: transparent; color: var(--faint); }
 .tl-stage.now { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
-.tl-nostages { color: var(--faint); font-size: 12px; line-height: 22px; }
+tr.inspection th, tr.inspection td { color: var(--muted); }
+.tl-nostages { position: absolute; color: var(--faint); font-size: 12px; line-height: 22px; }
 .tl-track {
   position: absolute;
   left: 0;
@@ -726,6 +728,7 @@ body.focus[data-phase="ready"] .cancel-btn { display: inline-flex; }
 .tl-move { position: absolute; top: 6px; bottom: 6px; min-width: 2px; border-radius: 1px; background: var(--muted); }
 .tl-move.added { background: var(--accent); }
 .tl-move.changed { background: var(--warn); }
+.tl-looking { position: absolute; top: 0; bottom: 0; border-right: 1px solid var(--line); background: rgba(255, 255, 255, 0.025); }
 .tl-pause {
   position: absolute;
   top: 0;
