@@ -193,3 +193,13 @@ trace gives the same answer, so a Retry heals as usual (newer code, models or le
 may change it) and then tries `ui.healer.RETRIES`: healing 4.0's assumptions, video then live. A Retry of an `unsure` solve
 makes every attempt until one is verified, else keeps the most confident (the usual healing when
 none beats it).
+
+## v4.2: every sticker the video shows (27 December 2026)
+
+A video read again gives the stickers of every face in view, through the cube's fitted pose, wherever the picture is still
+(`moves/stickers.py`, `trace.stickers == "pose"`); healing uses them all, on every side. Its search and weights are those
+of 4.1, and older traces heal as before. `Settings.calm` goes back to sightings where the reader heard nothing.
+`heal.explained` says how much of the video's still pictures an answer accounts for, and `heal_stage` keeps the answer that
+explains most, trying 4.0's assumptions and calm pictures too when that is under 97%. All 55 real solves of 26 and 27
+December reach solved (4.1: 35), none verified: the calibration of confidence is still that of 4.1's sparser checkpoints.
+Why, and the numbers: `docs/design/sticker-pose.md`.

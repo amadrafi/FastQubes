@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML-Cube findings: every sticker in view</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --ink: #1d1c1a; --muted: #67645e; --line: #e4e1da;
+    --accent: #1f6f5c; --accent-soft: #dcefe9; --warn: #b4581a; --warn-soft: #f8e9dc;
+    --bad: #a8322d; --bar-old: #c9c4b8; --bar-new: #1f6f5c; --bar-v2: #2f4f9e; --code: #f2f0ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --surface: #1f1f1c; --ink: #ecebe6; --muted: #a09d95; --line: #33322e;
+      --accent: #6fcdb3; --accent-soft: #1d332d; --warn: #e79b5c; --warn-soft: #3a2a1c;
+      --bad: #ec8079; --bar-old: #56534c; --bar-new: #4fb69b; --bar-v2: #7f9be6; --code: #272724;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 24px; margin-bottom: 32px; }
+  .kicker { color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 8px 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 48px 0 12px; letter-spacing: -.005em; }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 18px; color: var(--muted); margin: 0; }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 24px 0 8px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.good b { color: var(--accent); }
+  .tablewrap { overflow-x: auto; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  tr.total td { font-weight: 700; }
+  td.low { color: var(--bad); }
+  .bars { margin: 18px 0 8px; }
+  .bar-row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: center; margin-bottom: 10px; font-size: 14px; }
+  .bar-pair { display: grid; gap: 3px; }
+  .bar { height: 14px; border-radius: 3px; min-width: 2px; position: relative; }
+  .bar i { position: absolute; left: calc(100% + 6px); top: -4px; font-style: normal; font-size: 12.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bar.old { background: var(--bar-old); } .bar.new { background: var(--bar-new); } .bar.v2 { background: var(--bar-v2); }
+  .track { padding-right: 56px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .legend .l-old::before { background: var(--bar-old); } .legend .l-new::before { background: var(--bar-new); } .legend .l-v2::before { background: var(--bar-v2); }
+  figure { margin: 18px 0 22px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 8px; }
+  .note { background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 15px; }
+  .note.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 12px 0 18px; }
+  pre code { background: none; padding: 0; }
+  ul, ol { padding-left: 22px; margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+  svg { width: 100%; height: auto; display: block; font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  svg .grid { stroke: var(--line); stroke-width: 1; } svg .tick { fill: var(--muted); font-size: 12px; } svg .row { fill: var(--ink); font-weight: 600; }
+  svg circle.old { fill: var(--bar-old); } svg circle.new { fill: var(--bar-new); } svg .med { stroke: var(--ink); stroke-width: 2; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="kicker">ML-Cube findings &middot; Reconstruction 4.2</div>
+  <h1>Reconstruction failed because clear pictures were thrown away; keeping them takes all 55 recent solves to solved</h1>
+  <p class="lede">At 30 fps, and with the MacBook's own camera, most solves could not be reconstructed. The move model was not the only
+  reason: healing got few of the colours the video shows. Version 0.3.4 reads every still picture through the cube's pose. The
+  models are the same.</p>
+  <p class="meta">27 December 2026 &middot; <code>cube_det_v4</code>, <code>turn_v6</code>, <code>seq_v5</code> &middot; the owner's real solves of 26 and 27 December &middot; in the app since 0.3.4</p>
+</header>
+
+<div class="stats">
+  <div class="stat good"><b>13 &rarr; 29</b><span>of 29 solves at 30 fps reach solved</span></div>
+  <div class="stat good"><b>22 &rarr; 26</b><span>of 26 solves at 60 fps reach solved</span></div>
+  <div class="stat good"><b>4.2 &rarr; 8.8</b><span>of the top's 9 stickers kept per look, desk camera at 30 fps</span></div>
+  <div class="stat"><b>0</b><span>of the 55 verified; 7 are 50% sure or more</span></div>
+</div>
+<div class="note warn"><b>Solved is not the same as right.</b> A reconstruction that ends solved can still have wrong moves in it. No real
+solve here has moves known for certain, so this page says how well answers fit the video, not how many moves are right.</div>
+
+<h2>What went wrong</h2>
+<p>In six failed solves healing followed the cube from the scramble, lost it at one moment, mostly in the cross, and never found it
+again: every later picture contradicted what it thought. This is such a moment, on the built-in camera
+(<code>20261227_165259</code>):</p>
+<figure><img src="img/every-sticker-turns.jpg" alt="Eighteen frames of a cube in which four layers turn">
+<figcaption>Seconds since the timer started. By eye, four turns: the layer at the right of the picture (4.03), the top (4.14), the right
+again (4.27), the top (4.50). The app wrote down one.</figcaption></figure>
+<p>The pictures between the turns are sharp and still, and healing could have worked it out from them. It was not given them. A sticker was left
+out wherever the sequence model thought a move might be near, and where that model is unsure, it thinks so all the time. The side towards the
+camera was cut out as a straight strip under the top, which misses as soon as the cube is turned in the picture.</p>
+<figure><img src="img/every-sticker-read.jpg" alt="Three cubes; above few stickers marked, below most of them">
+<figcaption>Dots: the stickers healing was given, in the colour read. Above 0.3.3, with the strip it cut in orange; below 0.3.4. Left and middle:
+built-in camera, right: desk camera at 30 fps. In the middle, a frame where both read much the same.</figcaption></figure>
+<div class="tablewrap"><table>
+<tr><th>Per look during the solve, 0.3.3 &rarr; 0.3.4</th><th>Solves</th><th>Top stickers (of 9)</th><th>Side stickers</th><th>Stickers a second</th></tr>
+<tr><td>Built-in camera, 30 fps</td><td>4</td><td>5.6 &rarr; 8.7</td><td>1.3 &rarr; 1.8</td><td>140 &rarr; 161</td></tr>
+<tr><td>Desk camera, 30 fps</td><td>25</td><td>4.2 &rarr; 8.8</td><td>1.2 &rarr; 1.3</td><td>112 &rarr; 158</td></tr>
+<tr><td>Desk camera, 60 fps</td><td>26</td><td>4.4 &rarr; 8.8</td><td>0.9 &rarr; 1.2</td><td>219 &rarr; 346</td></tr>
+</table></div>
+<p>0.3.3 then left out more of these, wherever the reader heard something: at 30 fps healing really used 76 stickers a second,
+now 159.</p>
+<p>Two more things hold for a camera at an angle. The move model has learned from a camera looking down: on the built-in one 12% of the moves
+it heard were F, against 5&ndash;7% at the desk, as a turn of the top seen at 45 degrees looks like one. And the flips and quarter
+turns a video is read again with are views no such camera has: at 4.14 s the right move was 65% sure live and 20% from the video.</p>
+
+<h2>What changed</h2>
+<ul>
+  <li><b>The cube's pose</b> is fitted in every frame to the face seen best and the box, and every face towards the camera is read
+  through it (<code>moves/stickers.py</code>).</li>
+  <li><b>Colours of this video</b>: while the cube still shows the scramble, its stickers are known, whatever the light.</li>
+  <li><b>Still means the picture is still</b>: a sticker counts when it reads alike for 25 ms, whatever the move model thinks.</li>
+  <li><b>The camera's view</b> is taken from the video when the setting is clearly wrong. One of the failed
+  solves had been set to &ldquo;facing&rdquo;, though the camera was above the cube.</li>
+  <li><b>More than one try</b>: healed from the moves of the video and from the live ones, and two more ways when the best answer explains less than
+  97% of the video. The answer that explains most is kept.</li>
+</ul>
+<p>Which part does it? One healing for each 30 fps solve, from the video's moves, with only the stickers changed.
+&ldquo;Explained&rdquo;: the share of the still pictures whose every sticker the answer accounts for.</p>
+<div class="tablewrap"><table>
+<tr><th>Healing is given</th><th>Solved</th><th>Explained</th></tr>
+<tr><td>0.3.3's stickers</td><td>7 of 29</td><td>93.2%</td></tr>
+<tr><td>every side, only where the move model hears nothing</td><td>22 of 29</td><td>94.9%</td></tr>
+<tr><td>the top alone, in every still picture</td><td>27 of 29</td><td>92.9%</td></tr>
+<tr class=total><td>every side, in every still picture (0.3.4)</td><td>28 of 29</td><td>94.8%</td></tr>
+</table></div>
+<p><b>Keeping the still pictures does nearly all of it.</b> The top alone, whole and in every still picture, takes 27 of the 29 to solved. The sides
+add one more, and explain four solves better and two worse. Going by the move model again costs six solves. (These are single healings, so fewer than the app
+reaches: it also tries the live moves and other ways, and gets 13 and 29. Each percentage is over the solves that row solved.)</p>
+
+<h2>55 real solves</h2>
+<p>Each video was read once and healed by the app's own stage, with 0.3.3's stickers and as 0.3.4 does. &ldquo;Explained&rdquo;: the share of a
+solve's still pictures whose every sticker the answer accounts for.</p>
+<figure>
+<svg viewBox="0 0 820 300" role="img" aria-label="Share of still pictures explained, one dot per solve">
+<line class="grid" x1="150.0" x2="150.0" y1="14" y2="262"/><text class="tick" x="150.0" y="282" text-anchor="middle">84%</text>
+<line class="grid" x1="311.5" x2="311.5" y1="14" y2="262"/><text class="tick" x="311.5" y="282" text-anchor="middle">88%</text>
+<line class="grid" x1="473.0" x2="473.0" y1="14" y2="262"/><text class="tick" x="473.0" y="282" text-anchor="middle">92%</text>
+<line class="grid" x1="634.5" x2="634.5" y1="14" y2="262"/><text class="tick" x="634.5" y="282" text-anchor="middle">96%</text>
+<line class="grid" x1="796.0" x2="796.0" y1="14" y2="262"/><text class="tick" x="796.0" y="282" text-anchor="middle">100%</text>
+<text class="row" x="0" y="43">30 fps, 0.3.3</text><text class="tick" x="0" y="59">13 of 29 solved</text>
+<circle class="old" cx="259.0" cy="44.0" r="4.5"><title>20261226_223524: 86.7% of its still pictures explained</title></circle>
+<circle class="old" cx="283.2" cy="44.0" r="4.5"><title>20261226_154408: 87.3% of its still pictures explained</title></circle>
+<circle class="old" cx="424.5" cy="44.0" r="4.5"><title>20261226_154016: 90.8% of its still pictures explained</title></circle>
+<circle class="old" cx="456.9" cy="44.0" r="4.5"><title>20261226_222806: 91.6% of its still pictures explained</title></circle>
+<circle class="old" cx="473.0" cy="44.0" r="4.5"><title>20261226_153126: 92.0% of its still pictures explained</title></circle>
+<circle class="old" cx="537.6" cy="44.0" r="4.5"><title>20261227_121021: 93.6% of its still pictures explained</title></circle>
+<circle class="old" cx="541.6" cy="54.5" r="4.5"><title>20261226_222858: 93.7% of its still pictures explained</title></circle>
+<circle class="old" cx="545.7" cy="33.5" r="4.5"><title>20261226_223109: 93.8% of its still pictures explained</title></circle>
+<circle class="old" cx="561.8" cy="44.0" r="4.5"><title>20261226_223929: 94.2% of its still pictures explained</title></circle>
+<circle class="old" cx="630.5" cy="44.0" r="4.5"><title>20261226_152935: 95.9% of its still pictures explained</title></circle>
+<circle class="old" cx="646.6" cy="44.0" r="4.5"><title>20261226_153019: 96.3% of its still pictures explained</title></circle>
+<circle class="old" cx="658.7" cy="44.0" r="4.5"><title>20261226_224754: 96.6% of its still pictures explained</title></circle>
+<circle class="old" cx="674.9" cy="44.0" r="4.5"><title>20261226_154445: 97.0% of its still pictures explained</title></circle>
+<line class="med" x1="541.6" x2="541.6" y1="21" y2="67"/>
+<text class="row" x="0" y="103">30 fps, 0.3.4</text><text class="tick" x="0" y="119">29 of 29 solved</text>
+<circle class="new" cx="242.9" cy="104.0" r="4.5"><title>20261226_154219: 86.3% of its still pictures explained</title></circle>
+<circle class="new" cx="315.5" cy="104.0" r="4.5"><title>20261226_154408: 88.1% of its still pictures explained</title></circle>
+<circle class="new" cx="501.3" cy="104.0" r="4.5"><title>20261227_121021: 92.7% of its still pictures explained</title></circle>
+<circle class="new" cx="537.6" cy="104.0" r="4.5"><title>20261226_224438: 93.6% of its still pictures explained</title></circle>
+<circle class="new" cx="557.8" cy="104.0" r="4.5"><title>20261226_222658: 94.1% of its still pictures explained</title></circle>
+<circle class="new" cx="561.8" cy="114.5" r="4.5"><title>20261226_224105: 94.2% of its still pictures explained</title></circle>
+<circle class="new" cx="565.9" cy="93.5" r="4.5"><title>20261226_153052: 94.3% of its still pictures explained</title></circle>
+<circle class="new" cx="582.0" cy="104.0" r="4.5"><title>20261226_154329: 94.7% of its still pictures explained</title></circle>
+<circle class="new" cx="586.0" cy="114.5" r="4.5"><title>20261226_223524: 94.8% of its still pictures explained</title></circle>
+<circle class="new" cx="602.2" cy="104.0" r="4.5"><title>20261226_222806: 95.2% of its still pictures explained</title></circle>
+<circle class="new" cx="606.2" cy="114.5" r="4.5"><title>20261226_223929: 95.3% of its still pictures explained</title></circle>
+<circle class="new" cx="610.3" cy="93.5" r="4.5"><title>20261226_161434: 95.4% of its still pictures explained</title></circle>
+<circle class="new" cx="618.3" cy="104.0" r="4.5"><title>20261226_152824: 95.6% of its still pictures explained</title></circle>
+<circle class="new" cx="626.4" cy="114.5" r="4.5"><title>20261226_223743: 95.8% of its still pictures explained</title></circle>
+<circle class="new" cx="634.5" cy="104.0" r="4.5"><title>20261226_222858: 96.0% of its still pictures explained</title></circle>
+<circle class="new" cx="642.6" cy="114.5" r="4.5"><title>20261226_152935: 96.2% of its still pictures explained</title></circle>
+<circle class="new" cx="642.6" cy="93.5" r="4.5"><title>20261226_222953: 96.2% of its still pictures explained</title></circle>
+<circle class="new" cx="646.6" cy="104.0" r="4.5"><title>20261227_165259: 96.3% of its still pictures explained</title></circle>
+<circle class="new" cx="658.7" cy="104.0" r="4.5"><title>20261226_224754: 96.6% of its still pictures explained</title></circle>
+<circle class="new" cx="662.8" cy="114.5" r="4.5"><title>20261226_223109: 96.7% of its still pictures explained</title></circle>
+<circle class="new" cx="662.8" cy="93.5" r="4.5"><title>20261227_124106: 96.7% of its still pictures explained</title></circle>
+<circle class="new" cx="666.8" cy="125.0" r="4.5"><title>20261227_110357: 96.8% of its still pictures explained</title></circle>
+<circle class="new" cx="674.9" cy="104.0" r="4.5"><title>20261226_153126: 97.0% of its still pictures explained</title></circle>
+<circle class="new" cx="678.9" cy="114.5" r="4.5"><title>20261226_161354: 97.1% of its still pictures explained</title></circle>
+<circle class="new" cx="695.1" cy="104.0" r="4.5"><title>20261226_154016: 97.5% of its still pictures explained</title></circle>
+<circle class="new" cx="719.3" cy="104.0" r="4.5"><title>20261226_224600: 98.1% of its still pictures explained</title></circle>
+<circle class="new" cx="747.5" cy="104.0" r="4.5"><title>20261226_154445: 98.8% of its still pictures explained</title></circle>
+<circle class="new" cx="767.7" cy="104.0" r="4.5"><title>20261226_153019: 99.3% of its still pictures explained</title></circle>
+<circle class="new" cx="775.8" cy="114.5" r="4.5"><title>20261226_154141: 99.5% of its still pictures explained</title></circle>
+<line class="med" x1="634.5" x2="634.5" y1="81" y2="127"/>
+<text class="row" x="0" y="171">60 fps, 0.3.3</text><text class="tick" x="0" y="187">22 of 26 solved</text>
+<circle class="old" cx="242.9" cy="172.0" r="4.5"><title>20261226_013010: 86.3% of its still pictures explained</title></circle>
+<circle class="old" cx="295.3" cy="172.0" r="4.5"><title>20261226_191657: 87.6% of its still pictures explained</title></circle>
+<circle class="old" cx="412.4" cy="172.0" r="4.5"><title>20261226_014123: 90.5% of its still pictures explained</title></circle>
+<circle class="old" cx="416.5" cy="182.5" r="4.5"><title>20261226_191514: 90.6% of its still pictures explained</title></circle>
+<circle class="old" cx="537.6" cy="172.0" r="4.5"><title>20261226_015219: 93.6% of its still pictures explained</title></circle>
+<circle class="old" cx="549.7" cy="172.0" r="4.5"><title>20261226_012725: 93.9% of its still pictures explained</title></circle>
+<circle class="old" cx="553.8" cy="182.5" r="4.5"><title>20261226_191432: 94.0% of its still pictures explained</title></circle>
+<circle class="old" cx="561.8" cy="172.0" r="4.5"><title>20261226_191329: 94.2% of its still pictures explained</title></circle>
+<circle class="old" cx="565.9" cy="182.5" r="4.5"><title>20261226_191900: 94.3% of its still pictures explained</title></circle>
+<circle class="old" cx="590.1" cy="172.0" r="4.5"><title>20261226_012830: 94.9% of its still pictures explained</title></circle>
+<circle class="old" cx="590.1" cy="182.5" r="4.5"><title>20261226_012909: 94.9% of its still pictures explained</title></circle>
+<circle class="old" cx="618.3" cy="172.0" r="4.5"><title>20261226_013125: 95.6% of its still pictures explained</title></circle>
+<circle class="old" cx="634.5" cy="172.0" r="4.5"><title>20261226_013844: 96.0% of its still pictures explained</title></circle>
+<circle class="old" cx="634.5" cy="182.5" r="4.5"><title>20261226_191745: 96.0% of its still pictures explained</title></circle>
+<circle class="old" cx="638.5" cy="161.5" r="4.5"><title>20261226_013603: 96.1% of its still pictures explained</title></circle>
+<circle class="old" cx="642.6" cy="193.0" r="4.5"><title>20261226_191616: 96.2% of its still pictures explained</title></circle>
+<circle class="old" cx="646.6" cy="172.0" r="4.5"><title>20261226_191403: 96.3% of its still pictures explained</title></circle>
+<circle class="old" cx="662.8" cy="172.0" r="4.5"><title>20261226_013240: 96.7% of its still pictures explained</title></circle>
+<circle class="old" cx="674.9" cy="172.0" r="4.5"><title>20261226_013443: 97.0% of its still pictures explained</title></circle>
+<circle class="old" cx="674.9" cy="182.5" r="4.5"><title>20261226_015117: 97.0% of its still pictures explained</title></circle>
+<circle class="old" cx="695.1" cy="172.0" r="4.5"><title>20261226_013159: 97.5% of its still pictures explained</title></circle>
+<circle class="old" cx="719.3" cy="172.0" r="4.5"><title>20261226_015302: 98.1% of its still pictures explained</title></circle>
+<line class="med" x1="618.3" x2="618.3" y1="149" y2="195"/>
+<text class="row" x="0" y="231">60 fps, 0.3.4</text><text class="tick" x="0" y="247">26 of 26 solved</text>
+<circle class="new" cx="537.6" cy="232.0" r="4.5"><title>20261226_191657: 93.6% of its still pictures explained</title></circle>
+<circle class="new" cx="545.7" cy="242.5" r="4.5"><title>20261226_013046: 93.8% of its still pictures explained</title></circle>
+<circle class="new" cx="553.8" cy="232.0" r="4.5"><title>20261226_191432: 94.0% of its still pictures explained</title></circle>
+<circle class="new" cx="582.0" cy="232.0" r="4.5"><title>20261226_191900: 94.7% of its still pictures explained</title></circle>
+<circle class="new" cx="590.1" cy="242.5" r="4.5"><title>20261226_191329: 94.9% of its still pictures explained</title></circle>
+<circle class="new" cx="594.1" cy="232.0" r="4.5"><title>20261226_013125: 95.0% of its still pictures explained</title></circle>
+<circle class="new" cx="622.4" cy="232.0" r="4.5"><title>20261226_191822: 95.7% of its still pictures explained</title></circle>
+<circle class="new" cx="626.4" cy="242.5" r="4.5"><title>20261226_012830: 95.8% of its still pictures explained</title></circle>
+<circle class="new" cx="634.5" cy="232.0" r="4.5"><title>20261226_013844: 96.0% of its still pictures explained</title></circle>
+<circle class="new" cx="634.5" cy="221.5" r="4.5"><title>20261226_014123: 96.0% of its still pictures explained</title></circle>
+<circle class="new" cx="638.5" cy="242.5" r="4.5"><title>20261226_013603: 96.1% of its still pictures explained</title></circle>
+<circle class="new" cx="638.5" cy="253.0" r="4.5"><title>20261226_191103: 96.1% of its still pictures explained</title></circle>
+<circle class="new" cx="642.6" cy="211.0" r="4.5"><title>20261226_012725: 96.2% of its still pictures explained</title></circle>
+<circle class="new" cx="642.6" cy="263.5" r="4.5"><title>20261226_191616: 96.2% of its still pictures explained</title></circle>
+<circle class="new" cx="646.6" cy="232.0" r="4.5"><title>20261226_191403: 96.3% of its still pictures explained</title></circle>
+<circle class="new" cx="650.6" cy="242.5" r="4.5"><title>20261226_192500: 96.4% of its still pictures explained</title></circle>
+<circle class="new" cx="654.7" cy="221.5" r="4.5"><title>20261226_012909: 96.5% of its still pictures explained</title></circle>
+<circle class="new" cx="654.7" cy="253.0" r="4.5"><title>20261226_191514: 96.5% of its still pictures explained</title></circle>
+<circle class="new" cx="674.9" cy="232.0" r="4.5"><title>20261226_013443: 97.0% of its still pictures explained</title></circle>
+<circle class="new" cx="674.9" cy="242.5" r="4.5"><title>20261226_015117: 97.0% of its still pictures explained</title></circle>
+<circle class="new" cx="678.9" cy="221.5" r="4.5"><title>20261226_013010: 97.1% of its still pictures explained</title></circle>
+<circle class="new" cx="695.1" cy="232.0" r="4.5"><title>20261226_013159: 97.5% of its still pictures explained</title></circle>
+<circle class="new" cx="695.1" cy="242.5" r="4.5"><title>20261226_013240: 97.5% of its still pictures explained</title></circle>
+<circle class="new" cx="719.3" cy="232.0" r="4.5"><title>20261226_015302: 98.1% of its still pictures explained</title></circle>
+<circle class="new" cx="735.4" cy="232.0" r="4.5"><title>20261226_191745: 98.5% of its still pictures explained</title></circle>
+<circle class="new" cx="747.5" cy="232.0" r="4.5"><title>20261226_015219: 98.8% of its still pictures explained</title></circle>
+<line class="med" x1="642.6" x2="642.6" y1="209" y2="255"/>
+</svg>
+<figcaption>One dot per solve that reached solved; the line is the median. Point at a dot for its solve.</figcaption></figure>
+<div class="tablewrap"><table>
+<tr><th></th><th>0.3.3</th><th>0.3.4</th></tr>
+<tr><td>30 fps: reach solved</td><td>13 of 29</td><td>29 of 29</td></tr>
+<tr><td>... explained, over the 13 both solve</td><td>93.0%</td><td>95.7%</td></tr>
+<tr><td>60 fps: reach solved</td><td>22 of 26</td><td>26 of 26</td></tr>
+<tr><td>... explained, over the 22 both solve</td><td>94.4%</td><td>96.3%</td></tr>
+<tr><td>Explained better / worse by over 1 point (35)</td><td></td><td>17 / 0</td></tr>
+</table></div>
+<ul>
+  <li><b>It is not luck</b>: with another solve's scramble, 0 of 30 attempts on 15 solves reached solved (with the prototype).</li>
+  <li><b>Searching longer does not do it</b>: with 0.3.3's stickers and lists and beam 3 to 4 times as long, 0 of 12 attempts on six failed
+  solves.</li>
+  <li><b>Stickers right</b>, on 39 drills at 60 fps with known moves: top 97.9% &rarr; 99.4%, side 90.7% &rarr; 95.3%.</li>
+</ul>
+
+<h2>What it costs</h2>
+<p>MacBook Pro M2 Pro, 12 cores, 16 GB.</p>
+<div class="tablewrap"><table>
+<tr><th>Models (Core ML, half precision)</th><th>Operations on the Neural Engine</th><th>Per frame, median</th></tr>
+<tr><td><code>cube_det_v4</code>, a 1080p frame</td><td>248 of 250</td><td>2.8 ms</td></tr>
+<tr><td><code>turn_v6</code>, one crop</td><td>122 of 122</td><td>0.7 ms</td></tr>
+</table></div>
+<div class="tablewrap"><table>
+<tr><th>The app</th><th>Measured</th></tr>
+<tr><td>Engine at 60 fps, waiting for a solve</td><td>58&ndash;68% of one core, 0.56&ndash;0.58 GB, no frames lost</td></tr>
+<tr><td>Reading a video again, packaged app</td><td>about 20 s for a solve at 30 fps</td></tr>
+<tr><td>Healing a solve</td><td>88 s, at most 226 s (three at a time)</td></tr>
+</table></div>
+<p>The models are the cheap part. Healing is a search on the CPU, with its inner loops in Rust. Not measured: the engine during a solve, the app's
+window, power, and healing's memory in this version (2&ndash;3 GB before).</p>
+
+<h2>Limits</h2>
+<ul>
+  <li><b>No verified solve.</b> The confidence was calibrated on 0.3.3's sparser stickers and is now far too low. It has to be fitted again.</li>
+  <li><b>Explained is not proof</b>: the pictures an answer is judged by are those it was healed from.</li>
+  <li><b>Two solves stay under 90%</b> (<code>20261226_154219</code>, <code>20261226_154408</code>), so are probably wrong in part.</li>
+  <li><b>One person, one cube, two cameras</b>, and four solves on the built-in one. No solve was made live with 0.3.4 for this.</li>
+  <li><b>Chosen on the same solves</b>: the two extra tries were picked on nine of these 55.</li>
+  <li><b>The side is still read little</b>: under two of its stickers a look, as fingers cover it or the cells are too flat to be sure of.</li>
+  <li><b>The 20 drills at 30 fps</b> are left out of the stickers' score: their truth is unsure.</li>
+</ul>
+
+<h2>Repeat it</h2>
+<pre><code>python scripts/reread_solve.py copies/*.json                   # read videos again: &lt;stem&gt;.video.npz
+python scripts/reread_solve.py --drills --tta 1                # stickers and moves on drills with known moves
+python scripts/heal_solve.py copies/                           # heal copies of solves once, without the app's further tries</code></pre>
+<p>The app's own way is <code>ui.healer.read_stage</code>, then <code>heal_stage</code>. The design is in <code>docs/design/sticker-pose.md</code>.</p>
+
+<footer>ML-Cube &middot; written 27 December 2026</footer>
+</main>
+</body>
+</html>
