@@ -548,3 +548,22 @@ def test_the_view_the_video_shows_goes_before_the_one_set_by_hand(solve):
     assert H._view(record, trace).name == "facing" and H._view(record, None).name == "facing"
     trace.view = "overhead"
     assert H._view(record, trace).name == "overhead"
+
+
+def test_calm_leaves_out_what_was_seen_where_a_move_was_heard(solve):
+    trace = fake_trace(solve.moves, 0.0, np.random.default_rng(1))
+    held = solve.hold.orient(solve.start_state)
+    faces = np.full((54, 6), np.log(0.004))
+    faces[np.arange(54), [FACES.index(c) for c in held]] = np.log(0.98)
+    hold = np.full(24, -np.log(24))
+    first = (solve.moves[0].start + solve.moves[0].end) / 2
+    before = float(trace.times[0]) + 0.1
+    trace.sightings = [H.Sighting(t, hold, faces[:9], faces) for t in (before, first)]
+    trace.stickers = "pose"
+    record = record_of(solve, solve.moves)
+    points = {
+        calm: H._prepare(record, trace, Settings(calm=calm, stages=False), None)[0].points
+        for calm in (False, True)
+    }
+    assert sum(p.sightings for p in points[False]) == 2
+    assert [p.time for p in points[True]] == [pytest.approx(before)]

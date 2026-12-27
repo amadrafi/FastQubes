@@ -140,7 +140,8 @@ class Settings:
     # -- checkpoints
     quiet: float = 0.15  # most non-blank near a sighting that still counts as still
     quiet_window: float = 0.07  # seconds each side of a sighting that must be still
-    # stickers read through the pose too only where the reader heard nothing and little changed
+    # healed only from the sightings where the reader heard nothing and little changed, those
+    # read through the pose too
     calm: bool = False
     cluster_gap: float = 0.35  # seconds: sightings further apart are separate checkpoints
     hold_floor: float = 0.05
@@ -491,11 +492,7 @@ def _robust(logp: np.ndarray, floor: float) -> np.ndarray:
 
 def _quiet(trace: SolveTrace, s: Settings) -> np.ndarray:
     """(sightings,) whether nothing turned near each sighting: the reader saw no move, and the
-    picture barely changed when the trace says how much it changed. Stickers read through the
-    cube's pose were still already (``moves.stickers``): whatever the reader made of the moves
-    around them, they stand."""
-    if trace.stickers == "pose" and not s.calm:
-        return np.ones(len(trace.sightings), bool)
+    picture barely changed when the trace says how much it changed."""
     t = np.asarray(trace.times, float)
     nonblank = 1 - np.asarray(trace.probs, float)[:, BLANK]
     motion = None if trace.motion is None else np.asarray(trace.motion, float)
@@ -544,8 +541,10 @@ def checkpoints(trace: SolveTrace, slots: list[Slot], s: Settings) -> list[Check
     """Still sightings grouped: consecutive ones with no slot between them that read the top
     face alike. Each sticker's reading is calibrated (``sticker_odds``): how many sightings
     agree, and how sure they were. A checkpoint with firm stickers is clear."""
-    quiet = _quiet(trace, s)
-    posed = trace.stickers == "pose"  # the video's colours, whichever way the moves were read
+    # The video's colours, whichever way the moves were read. Those stickers were still already
+    # (``moves.stickers``): whatever the reader made of the moves around them, they stand.
+    posed = trace.stickers == "pose"
+    quiet = np.ones(len(trace.sightings), bool) if posed else _quiet(trace, s)
     use, source = (np.arange(54), "video") if posed else (READ, trace.source)
     marks = np.array([(sl.start, sl.end) for sl in slots]).reshape(-1, 2)
     groups: list[list] = []
@@ -2590,6 +2589,11 @@ def _prepare(record: SolveRecord, trace: SolveTrace | None, s: Settings, target:
         return None
     traced = trace is not None and len(trace.probs) > 0
     view = _view(record, trace)
+    if traced and s.calm:
+        still = _quiet(trace, s)
+        trace = replace(
+            trace, sightings=[x for x, k in zip(trace.sightings, still, strict=True) if k]
+        )
     mended = None
     if traced:
         slots = slots_from_trace(trace, view, s)
