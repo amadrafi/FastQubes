@@ -10,7 +10,8 @@ M2 Pro (16 GB); models run on-device with Core ML. Phases and their exit criteri
 Phase 0 is done. Phase 1 has the box detector (no pose net yet). Phase 2's free-form scan runs live in
 `scripts/cube_app.py`. Phase 3 reads all moves (wide moves, slices and rotations too): 79% right on fast
 real test drills as read (`turn_v6` + `seq_v4`), 91% after healing with the colours seen
-(`docs/findings/facing-healing-replay.html`); no real solve healed with confidence yet. The app
+(`docs/findings/facing-healing-replay.html`). Real solves: since 0.3.4 all 55 of 26-27 December heal to
+solved (0.3.3: 35), none verified and most unsure (`docs/findings/every-sticker.html`). The app
 reads with `cube_det_v4` + `turn_v6` + `seq_v5`: live 77% on those clips at 60 fps, 62% on real 30 fps ones
 (`docs/design/camera-30fps.md`). Phase 4 has TPS, move
 counts and CFOP stages, Phase 5 a replay of past solves. The product is FastQubes, a Mac app
@@ -18,6 +19,24 @@ counts and CFOP stages, Phase 5 a replay of past solves. The product is FastQube
 `docs/design/timer-app.md`); the OpenCV app stays for clip tests. Measured
 results are written up as
 self-contained HTML in `docs/findings/` (same styles across pages).
+
+## Keep the docs up to date
+
+Documentation is part of the work, not a step after it. Do it without being asked, in the same pull request as the
+change and before a release:
+
+- **Something was measured** (a model, a fix, a comparison, speed, resources; also when it did not help): a page in
+  `docs/findings/`, or an update of the page it belongs to. Say what was measured on what, how many, against which
+  version, what was not tested, and how to repeat it. Copy the styles of the newest page.
+- **How something works changed**: its design doc in `docs/design/` (new, or the one that describes it), and the
+  architecture, commands and conventions here.
+- **Something written is no longer true** ("not known yet", "not built", old numbers, a status): correct it where it
+  stands, with the date or a link to the new answer. Search the docs for the thing you changed. This file's first
+  section and the status lines of `docs/ROADMAP.md` age fastest.
+- **A cause turns out otherwise than first written**: correct it, in the docs and to the owner.
+- Numbers only from runs that were made; what is a guess says so. The repository is public: pictures show the cube,
+  not faces, rooms or screens, and nothing private.
+- In the final message, say which docs were updated, or that none needed it.
 
 ## Environments
 
@@ -244,7 +263,9 @@ and replay depend only on it, so they are testable without vision.
 ### Inference
 
 `LearnedCubeDetector` and `TurnModel` ask for the CPU and Neural Engine; Core ML's compute plan puts
-248/250 detector ops on the Neural Engine (FP16), not the Metal GPU. Measured 4.1 ms per 1080p frame.
+248/250 detector ops and all of the turn model's on the Neural Engine (FP16), not the Metal GPU. Measured on an M2 Pro:
+2.8 ms a 1080p frame for the detector, 0.7 ms for the turn model; the engine at 60 fps takes about 65% of one CPU core
+and 0.6 GB (`docs/findings/every-sticker.html`).
 
 ## Hardware notes
 

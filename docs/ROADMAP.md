@@ -71,7 +71,9 @@ from the turn model's features. All 54 kinds of move: faces, slices, wide moves,
 (`docs/findings/sequence-model.html`). Then (`docs/findings/facing-healing-replay.html`): `seq_v4` (reversed and
 spliced clips, a move prior) 79% as read; the colours on top give how the cube is held (`moves/facing.py`) and
 checkpoints, and healing from the scanned state to solved (`moves/heal.py`, the beam search above) gives 91% of moves
-on 7 test drills. Next: real solves with traces, to measure healing on whole solves; healed solves as training data.
+on 7 test drills. Whole real solves (`docs/findings/every-sticker.html`): since version 0.3.4 all 55 of 26 and 27 December, at
+30 and 60 fps and from two cameras, heal to solved; none is verified. Next: calibrate the confidence again, train the turn
+model on cameras at an angle, then healed solves as training data.
 
 ## Phase 4: Solve sessions and CFOP analytics
 - `SolveRecord`, solve start and end.
