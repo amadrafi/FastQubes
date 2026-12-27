@@ -26,6 +26,7 @@ const KEYS: [string, [string, string][]][] = [
     ['?', 'This list'],
     ['A', 'Analytics'],
     [',', 'Settings'],
+    ['⌘ + − 0', 'Everything larger / smaller / as usual'],
   ]],
 ];
 
