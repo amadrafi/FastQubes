@@ -261,7 +261,9 @@ held before the first move), `moves` (best moves: `[{"move", "start", "end"}]` r
 timer start), `read` (moves as read, same form), `changes` (healing's kept / changed / added /
 removed list), `outcome` (`{"solved", "out_of_place"}`), `stages` (below), `stats`
 (`SolveStats`: STM/ETM/HTM/QTM, TPS, pauses), `video` (URL or null), `video_offset` (seconds
-from the video's start to the timer start), `scramble`, `start_check`, `heal_why_not` (why it cannot
+from the video's start to the timer start), `video_frames` (when the video's frames were taken: `{"count",
+"marks": [[frame, seconds from the timer start]]}`, straight lines between the marks, within 0.01 s; null
+without `<stem>.frames.npy`), `scramble`, `start_check`, `heal_why_not` (why it cannot
 be healed, or null).
 
 Stages (`analytics/cfop.py`, from the held start state and the best moves): `[{"name": "Cross" /
@@ -271,6 +273,12 @@ the stage's move indices. Each stage starts where the previous one ended (Cross 
 over that whole span. Skips and pairs solved together are stages with 0 moves (`start == end`,
 `tps` null). The final AUF is PLL's. Cross colour is found, not assumed. Absent (null) when the
 moves do not reach solved.
+
+The replay (`web/src/player.ts`, `solve-model.ts`) starts at the video's first frame, so with the inspection when the
+solve had one; rewinding goes there too. The timeline shows the inspection as a section of its own before the
+stages, at most 18% wide, and the cube's turns in it have their own row among the moves. The clock of the replay runs on every
+frame drawn and keeps to the video, whose file plays evenly even where frames were dropped (0.5 s in the worst of 68
+solves): `video_frames` puts its pictures back in time. Without a video it starts 0.25 s before the first move.
 
 Analytics (`GET /api/analytics`): `{"session", "solves": [...], "cases": {"oll": {"21": picture},
 "pll": {"T": picture}}}`: the session's timed solves, oldest first, `{"id", "when", "time",

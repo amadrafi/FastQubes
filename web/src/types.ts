@@ -161,7 +161,8 @@ export interface Detail extends Omit<Summary, 'video' | 'moves'> {
     move_time?: number; pauses?: unknown[]; pause_time?: number; longest_pause?: number;
   };
   video?: string | null;
-  video_offset?: number;
+  video_offset?: number | null; // seconds of video before the timer started
+  video_frames?: { count: number; marks: [number, number][] } | null; // when its frames were taken
   scramble?: string;
   start_check?: StartCheck | null;
   heal_why_not?: string | null;

@@ -8,7 +8,7 @@ import { Cube3D } from '../cube3d';
 import { fmt, fmtNum, fmtResult } from '../format';
 import { page } from '../keys';
 import { Player, SPEEDS } from '../player';
-import { hasDiff, type List, type ShownMove, SolveModel } from '../solve-model';
+import { hasDiff, INSPECTION, type List, type ShownMove, SolveModel } from '../solve-model';
 import { neighbours, session, useStore } from '../store';
 import type { Detail } from '../types';
 import { Icon, PenaltyControl, Segmented } from './bits';
@@ -49,7 +49,7 @@ function Solve({ detail: d }: { detail: Detail }) {
   const list = diff ? asked : 'moves';
   const model = useMemo(() => new SolveModel(d, list, cube), [d, list, cube]);
   const [player] = useState(() => new Player());
-  const { playing, rate, current } = useSyncExternalStore(player.subscribe, () => player.view);
+  const { playing, rate, current, before } = useSyncExternalStore(player.subscribe, () => player.view);
   useLayoutEffect(() => player.setModel(model), [player, model]);
   useEffect(() => {
     page.player = player;
@@ -74,10 +74,10 @@ function Solve({ detail: d }: { detail: Detail }) {
         </div>
       </div>
       <Transport player={player} model={model} playing={playing} rate={rate} />
-      <Timeline player={player} model={model} stage={model.stageOf(current)} />
+      <Timeline player={player} model={model} stage={before ? -1 : model.stageOf(current)} before={before} />
       <Moves player={player} model={model} current={current} toggle={diff ? setList : null} />
       <div className="sp-grid">
-        <Stages player={player} model={model} stage={model.stageOf(current)} />
+        <Stages player={player} model={model} stage={before ? -1 : model.stageOf(current)} before={before} />
         <Statistics detail={d} />
       </div>
     </div>
@@ -170,7 +170,7 @@ const Video = memo(({ src, player }: { src: string; player: Player }) => {
   return (
     <div className={`card sp-video ${failed ? 'failed' : ''}`}>
       <video ref={video} className="sp-video-el" src={src} preload="auto" playsInline muted onClick={player.toggle}
-        onLoadedMetadata={() => player.videoReady()} onEnded={() => player.setPlaying(false)} onPause={() => player.videoPaused()}
+        onLoadedMetadata={() => player.videoReady()} onSeeked={() => player.videoSeeked()} onPause={() => player.videoPaused()}
         onError={() => {
           player.videoFailed();
           setFailed(true);
@@ -204,7 +204,7 @@ function Transport({ player, model, playing, rate }: { player: Player; model: So
   const play = playing ? 'Pause (Space)' : 'Play (Space)';
   return (
     <div className="sp-transport">
-      {button('skip-start', 'To the start (Home)', player.toStart)}
+      {button('skip-start', model.inspection === null ? 'To the start (Home)' : 'To the start of the inspection (Home)', player.toStart)}
       {button('step-back', 'Previous move (←)', () => player.step(-1))}
       <button className="btn icon-only play" aria-label={play} title={play} onClick={player.toggle}><Icon name={playing ? 'pause' : 'play'} /></button>
       {button('step-forward', 'Next move (→)', () => player.step(1))}
@@ -219,23 +219,27 @@ function Transport({ player, model, playing, rate }: { player: Player; model: So
 
 function Clock({ player, model }: { player: Player; model: SolveModel }) {
   const time = useRef<HTMLElement>(null);
+  const of = useRef<HTMLSpanElement>(null);
   const move = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => player.onDraw((t, current) => {
-    // Tracked moves can end a little after the timer stopped; the clock stays within the solve.
-    time.current!.textContent = fmt(Math.max(0, model.duration ? Math.min(t, model.duration) : t));
     const n = model.moves.length;
-    move.current!.textContent = current >= 0 ? ` · move ${current + 1} of ${n}` : ` · ${n} moves`;
+    const inspecting = model.inspection !== null && t < 0;
+    // Tracked moves can end a little after the timer stopped; the clock stays within the solve.
+    time.current!.textContent = inspecting ? fmtNum(Math.max(0, model.inspection! + t), 1)
+      : fmt(Math.max(0, model.duration ? Math.min(t, model.duration) : t));
+    of.current!.textContent = ` / ${inspecting ? `${fmtNum(model.inspection, 1)} s` : fmt(model.duration || model.tMax)}`;
+    move.current!.textContent = inspecting ? ' · inspection' : current >= 0 ? ` · move ${current + 1} of ${n}` : ` · ${n} moves`;
   }), [player, model]);
   return (
     <span className="sp-clock">
-      <b ref={time} />{` / ${fmt(model.duration || model.tMax)}`}<span ref={move} className="sp-clock-move" />
+      <b ref={time} /><span ref={of} /><span ref={move} className="sp-clock-move" />
     </span>
   );
 }
 
 // ---- timeline -------------------------------------------------------------------------------------
 
-function Timeline({ player, model, stage }: { player: Player; model: SolveModel; stage: number }) {
+function Timeline({ player, model, stage, before }: { player: Player; model: SolveModel; stage: number; before: boolean }) {
   const line = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ x: number; text: string } | null>(null);
@@ -245,7 +249,7 @@ function Timeline({ player, model, stage }: { player: Player; model: SolveModel;
   const at = (e: React.PointerEvent) => {
     const r = line.current!.getBoundingClientRect();
     const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-    return { t: model.tMin + f * (model.tMax - model.tMin), x: e.clientX - r.left, width: r.width };
+    return { t: model.timeAt(100 * f), x: e.clientX - r.left, width: r.width };
   };
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -256,14 +260,15 @@ function Timeline({ player, model, stage }: { player: Player; model: SolveModel;
   const onMove = (e: React.PointerEvent) => {
     const { t, x, width } = at(e);
     if (line.current!.hasPointerCapture(e.pointerId)) return player.drag(t);
-    const px = width / (model.tMax - model.tMin);
-    const near = model.moves.find((m) => Math.abs((m.start - t) * px) < 5 || (t >= m.start && t <= m.end));
-    setHover({ x, text: `${fmtNum(t, 2)} s${near ? ` · ${near.move}` : ''}` });
+    const near = model.moves.find((m) => Math.abs((model.x(m.start) / 100) * width - x) < 5 || (t >= m.start && t <= m.end));
+    const text = !near && model.inspection !== null && t < 0
+      ? `Inspection ${fmtNum(Math.max(0, model.inspection + t), 1)} s` : `${fmtNum(t, 2)} s${near ? ` · ${near.move}` : ''}`;
+    setHover({ x, text });
   };
   return (
     <div ref={line} className="tl" tabIndex={-1} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => player.drop()}
       onPointerCancel={() => player.drop()} onPointerLeave={() => setHover(null)}>
-      <Bands model={model} stage={stage} />
+      <Bands model={model} stage={stage} before={before} />
       <Track model={model} />
       <div ref={head} className="tl-head" />
       {hover && <div className="tl-hover" style={{ left: hover.x }}>{hover.text}</div>}
@@ -273,14 +278,18 @@ function Timeline({ player, model, stage }: { player: Player; model: SolveModel;
 
 const span = (model: SolveModel, a: number, b: number) => ({ left: `${model.x(a)}%`, width: `${Math.max(0, model.x(b) - model.x(a))}%` });
 
-const Bands = memo(({ model, stage }: { model: SolveModel; stage: number }) => (
+const Bands = memo(({ model, stage, before }: { model: SolveModel; stage: number; before: boolean }) => (
   <div className="tl-stages">
+    {model.inspection !== null && (
+      <div className={`tl-stage tl-inspection ${before ? 'now' : ''}`} style={span(model, model.tMin, 0)}
+        title={`Inspection: ${fmtNum(model.inspection, 1)} s`}><span>Inspection</span></div>
+    )}
     {model.stages?.map((s, i) => (
       <div key={i} className={`tl-stage s${i % 2} ${i === stage ? 'now' : ''}`} style={span(model, s.start, s.end)}
         title={`${s.name}: ${fmtNum(s.end - s.start, 2)} s (recognition ${fmtNum(s.recognition, 2)} s), ${s.moves} moves`}>
         <span>{s.name}</span>
       </div>
-    )) || <div className="tl-nostages">{model.detail.outcome?.solved === false ? 'No CFOP stages: the moves do not reach solved' : 'No CFOP stages'}</div>}
+    )) || <div className="tl-nostages" style={{ left: `${model.x(0)}%` }}>{model.detail.outcome?.solved === false ? 'No CFOP stages: the moves do not reach solved' : 'No CFOP stages'}</div>}
   </div>
 ));
 
@@ -289,16 +298,18 @@ const Track = memo(({ model }: { model: SolveModel }) => {
   const pauses: [number, number][] = [];
   let last: number | null = null;
   for (const m of model.moves) {
+    if (m.end <= 0) continue; // in the inspection
     if (last !== null && m.start - last > PAUSE) pauses.push([last, m.start]);
     last = last === null ? m.end : Math.max(last, m.end);
   }
-  const total = model.tMax - model.tMin;
+  const total = model.tMax;
   const every = total > 60 ? 10 : total > 24 ? 5 : total > 10 ? 2 : 1;
   const ticks = [];
-  for (let s = Math.ceil(model.tMin / every) * every; s <= model.tMax; s += every) ticks.push(s || 0); // not "-0"
+  for (let s = 0; s <= model.tMax; s += every) ticks.push(s || 0); // not "-0"
   return (
     <>
       <div className="tl-track">
+        {model.inspection !== null && <div className="tl-looking" style={span(model, model.tMin, 0)} />}
         {pauses.map(([a, b]) => <div key={`p${a}`} className="tl-pause" style={span(model, a, b)} title={`Pause ${fmtNum(b - a, 2)} s`} />)}
         {model.moves.map((m, i) => <div key={i} className={`tl-move ${kinds[i] || ''}`} style={span(model, m.start, m.end)} />)}
         {model.duration > 0 && (
@@ -348,10 +359,16 @@ const Moves = memo(({ player, model, current, toggle }: {
       </div>
       {model.stages && model.list === 'moves' ? (
         <div className="mv-rows">
+          {shown.some((m) => m.stage === INSPECTION) && (
+            <div className="mv-row">
+              <span className="mv-stage">Inspection</span>
+              <span className="mv-list">{shown.map((m, i) => m.stage === INSPECTION && move(m, i))}</span>
+            </div>
+          )}
           {model.stages.map((s, k) => (
             <div key={k} className="mv-row">
               <span className="mv-stage">{s.name}</span>
-              <span className="mv-list">{shown.map((m, i) => Math.max(0, m.stage) === k && move(m, i))}</span>
+              <span className="mv-list">{shown.map((m, i) => m.stage !== INSPECTION && Math.max(0, m.stage) === k && move(m, i))}</span>
             </div>
           ))}
         </div>
@@ -362,7 +379,7 @@ const Moves = memo(({ player, model, current, toggle }: {
 
 // ---- stages and stats -----------------------------------------------------------------------------
 
-const Stages = memo(({ player, model, stage }: { player: Player; model: SolveModel; stage: number }) => {
+const Stages = memo(({ player, model, stage, before }: { player: Player; model: SolveModel; stage: number; before: boolean }) => {
   const { stages } = model;
   if (!stages) {
     return (
@@ -384,8 +401,14 @@ const Stages = memo(({ player, model, stage }: { player: Player; model: SolveMod
       <table className="table">
         <thead><tr>{['Stage', 'Time', 'Recog.', 'Exec.', 'Moves', 'TPS'].map((x) => <th key={x}>{x}</th>)}</tr></thead>
         <tbody>
+          {model.inspection !== null && (
+            <tr className={`inspection ${before ? 'now' : ''}`} tabIndex={0} title="Go to the start of the inspection" onClick={player.toStart}
+              onKeyDown={(e) => e.key === 'Enter' && player.toStart()}>
+              <th>Inspection</th><td>{fmtNum(model.inspection, 2)}</td><td colSpan={4} />
+            </tr>
+          )}
           {stages.map((s, i) => {
-            const open = () => (s.range && model.list === 'moves' ? player.seekIndex(s.range[0]) : player.seek(s.start));
+            const open = () => (i > 0 && s.range && model.list === 'moves' ? player.seekIndex(s.range[0]) : player.seek(s.start));
             return (
               <tr key={i} className={i === stage ? 'now' : ''} tabIndex={0} title={`Go to the start of ${s.name}`} onClick={open}
                 onKeyDown={(e) => e.key === 'Enter' && open()}>
