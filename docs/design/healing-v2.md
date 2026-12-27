@@ -191,7 +191,7 @@ healed again from the live reading (`heal_stage`; before, only videos with holes
 more of the 30 of 19 December, at 1-5 min more for those that fail. The same healing of the same
 trace gives the same answer, so a Retry heals as usual (newer code, models or learned algorithms
 may change it) and then tries `ui.healer.RETRIES`: healing 4.0's assumptions, video then live. A Retry of an `unsure` solve
-makes every attempt until one is verified, else keeps the most confident (the usual healing when
+makes every attempt until one is verified (since 28 December 2026 all attempts fill one progress bar), else keeps the most confident (the usual healing when
 none beats it).
 
 ## v4.2: every sticker the video shows (27 December 2026)

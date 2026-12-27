@@ -118,8 +118,9 @@ export class Player {
     v.currentTime = Math.max(0, Math.min(length || Infinity, this.model!.toVideo(t, length)));
   }
 
+  /** The video says it paused, a little late: it may have been told to play again meanwhile. */
   videoPaused() {
-    if (this.view.playing && !this.dragging && this.videoOk && !this.video?.ended) this.setPlaying(false);
+    if (this.view.playing && !this.dragging && this.videoOk && this.video?.paused && !this.video.ended) this.setPlaying(false);
   }
 
   // ---- playing ------------------------------------------------------------------------------------

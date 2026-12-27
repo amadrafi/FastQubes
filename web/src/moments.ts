@@ -2,11 +2,11 @@
 // came to its end.
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { openSolve } from '../src/actions';
-import { fmt, fmtResult } from '../src/format';
-import { get, phaseOf, sessionId, useStore } from '../src/store';
-import type { HealStatus } from '../src/types';
-import { toast } from './dialogs';
+import { openSolve } from './actions';
+import { fmt, fmtResult } from './format';
+import { get, phaseOf, sessionId, useStore } from './store';
+import type { HealStatus } from './types';
+import { toast } from './components/dialogs';
 
 export interface Best {
   id: string; // the solve

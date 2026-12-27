@@ -1,5 +1,5 @@
 // Frames a second, the longest gaps between frames (ms) and the page's share of a processor core,
-// through one solve with the camera's picture moving. Run by main.swift; also takes the shipping page.
+// through one solve with the camera's picture moving. Run by main.swift.
 while (!document.querySelector('.solve-row')) await sleep(100);
 await sleep(2500);
 const key = (type) => document.dispatchEvent(new KeyboardEvent(type, { key: ' ', code: 'Space', bubbles: true, cancelable: true }));

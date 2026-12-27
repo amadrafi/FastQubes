@@ -1,48 +1,41 @@
-// One solve: video next to the 3D cube replaying the tracked moves, timeline with CFOP stage
-// bands, the moves (reconstructed or as read), stages table, stats, penalty and delete.
+// One solve: the cube replaying it, lit by its own top face, beside the reconstruction and the moves.
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { deleteSolve, go, openSolve, setPenalty } from '../actions';
+import { deleteSolve, go, openSolve } from '../actions';
 import { api } from '../api';
 import { Cube3D } from '../cube3d';
 import { fmt, fmtNum, fmtResult } from '../format';
 import { page } from '../keys';
-import { Player, SPEEDS } from '../player';
-import { hasDiff, INSPECTION, type List, type ShownMove, SolveModel } from '../solve-model';
 import { neighbours, session, useStore } from '../store';
-import type { Detail } from '../types';
-import { Icon, PenaltyControl, Segmented } from './bits';
+import { shine } from '../light';
+import { Player, SPEEDS } from '../player';
+import type { Detail, Moment, StartCheck } from '../types';
+import { hasDiff, INSPECTION, type List, type ShownMove, SolveModel } from '../solve-model';
 import { Reconstruction } from './reconstruction';
+import { Stages } from './stages';
+import { PenaltyControl } from './timer-view';
+import { css, IconButton, Segmented } from './ui';
 
 const PAUSE = 0.3; // seconds between moves that count as a pause (analytics/solve.py PAUSE)
 
-const back = () => go('#/');
-
-export function SolvePage({ id }: { id: string }) {
-  const [detail, setDetail] = useState<Detail | null>(null);
+export function SolvePage({ id, first }: { id: string; first: Detail | null }) {
+  const [detail, setDetail] = useState(first);
   const [missing, setMissing] = useState(false);
   const summary = useStore((s) => s.solves.find((x) => x.id === id)); // changes with the solve
   useEffect(() => {
     let alive = true;
     api<Detail>('GET', `/api/solves/${id}`).then((d) => alive && setDetail(d), () => alive && setMissing(true));
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, [id, summary]);
-  if (detail) return <section className="solve-view"><Solve detail={detail} /></section>;
+  if (detail) return <Solve detail={detail} onDetail={setDetail} />;
   return (
-    <section className="solve-view">
-      {missing ? (
-        <div className="sp-missing">
-          <p>This solve could not be loaded. It may have been deleted.</p>
-          <button className="btn" onClick={back}><Icon name="arrow-left" size={14} />Back to the timer</button>
-        </div>
-      ) : <div className="sp-loading">Loading solve…</div>}
+    <section className="not-there">
+      {missing && <><p>This solve could not be loaded. It may have been deleted.</p><button className="btn" onClick={() => go('#/')}>Back to the timer</button></>}
     </section>
   );
 }
 
-function Solve({ detail: d }: { detail: Detail }) {
+function Solve({ detail: d, onDetail }: { detail: Detail; onDetail: (d: Detail) => void }) {
   const cube = useStore((s) => s.cube)!;
   const [asked, setList] = useState<List>('moves');
   const diff = hasDiff(d);
@@ -50,6 +43,13 @@ function Solve({ detail: d }: { detail: Detail }) {
   const model = useMemo(() => new SolveModel(d, list, cube), [d, list, cube]);
   const [player] = useState(() => new Player());
   const { playing, rate, current, before } = useSyncExternalStore(player.subscribe, () => player.view);
+  const moments = d.doubts?.moments || [];
+  const [landed, setLanded] = useState(false); // a reconstruction finished while the page was open
+  const healed = useRef(d.healed);
+  useEffect(() => {
+    if (d.healed && !healed.current) setLanded(true);
+    healed.current = d.healed;
+  }, [d.healed]);
   useLayoutEffect(() => player.setModel(model), [player, model]);
   useEffect(() => {
     page.player = player;
@@ -59,44 +59,34 @@ function Solve({ detail: d }: { detail: Detail }) {
       page.player = null;
     };
   }, [player]);
+  const face = model.states[current + 1]?.slice(0, 9);
+  useEffect(() => {
+    if (face) shine(face, { ms: playing ? 160 : 420 });
+  }, [face, playing]);
   player.onToggleList = () => diff && setList(list === 'moves' ? 'read' : 'moves');
+  const stage = before ? -1 : model.stageOf(current);
   return (
-    <div className="solve-page">
+    <section className="solve-view">
       <Head detail={d} model={model} />
-      <Reconstruction detail={d} />
-      <Info detail={d} />
-      <div className={`sp-media ${d.video ? '' : 'no-video'}`}>
-        {d.video && <Video src={d.video} player={player} />}
-        <div className="card sp-cube">
-          <CubeCanvas player={player} />
-          <div className="cube-hint">Drag to turn · double-click to reset</div>
-          {!d.video && <div className="no-video-note">No video was recorded for this solve.</div>}
-        </div>
+      <div className={`sp-stage ${d.video ? 'filmed' : ''}`}>
+        {d.video && <Film src={d.video} player={player} />}
+        <CubeCanvas player={player} />
+        <Transport player={player} model={model} playing={playing} rate={rate} />
       </div>
-      <Transport player={player} model={model} playing={playing} rate={rate} />
-      <Timeline player={player} model={model} stage={before ? -1 : model.stageOf(current)} before={before} />
-      <Moves player={player} model={model} current={current} toggle={diff ? setList : null} />
-      <div className="sp-grid">
-        <Stages player={player} model={model} stage={before ? -1 : model.stageOf(current)} before={before} />
+      <div className="sp-side">
+        <Reconstruction detail={d} player={player} model={model} onDetail={onDetail} />
+        <Stages id={d.id} player={player} model={model} stage={stage} />
+        <Moves player={player} model={model} current={current} toggle={diff ? setList : null} landed={landed} moments={moments} />
         <Statistics detail={d} />
       </div>
-    </div>
+      <Timeline player={player} model={model} stage={stage} before={before} moments={moments} />
+    </section>
   );
 }
 
-// ---- the head --------------------------------------------------------------------------------------
-
 function whenText(when: string): string {
   const t = new Date(when);
-  return Number.isNaN(t.getTime()) ? ''
-    : t.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-}
-
-function Verdict({ detail: d }: { detail: Detail }) {
-  const { solved, out_of_place: out } = d.outcome || {};
-  if (solved === true) return <span className="verdict ok"><Icon name="check" size={14} />Tracked moves reach solved</span>;
-  if (solved === false) return <span className="verdict bad"><Icon name="warn" size={14} />{`Not solved by the tracked moves${out ? ` · ${out} stickers out of place` : ''}`}</span>;
-  return <span className="verdict">No start state: moves not checked</span>;
+  return Number.isNaN(t.getTime()) ? '' : t.toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 }
 
 function Head({ detail: d, model }: { detail: Detail; model: SolveModel }) {
@@ -106,60 +96,24 @@ function Head({ detail: d, model }: { detail: Detail; model: SolveModel }) {
   const res = timed ? fmtResult(d.time, d.penalty) : { main: fmt(model.duration), note: '' };
   return (
     <header className="sp-head">
-      <button className="btn ghost back" onClick={back} title="Back to the timer (Esc)"><Icon name="arrow-left" size={14} />Timer</button>
-      <div className="sp-title">
-        <div className="sp-time-row">
-          <span className={`sp-time ${d.penalty === 'DNF' ? 'dnf' : ''}`}>{res.main}</span>
-          {res.note && <span className="sp-time-note">{d.penalty === '+2' ? `${fmt(d.time)} + 2` : res.note}</span>}
-          {!timed && <span className="sp-time-note">tracked, not timed</span>}
-          <Verdict detail={d} />
-        </div>
-        <div className="sp-meta">{[nb.number && `Solve ${nb.number}`, whenText(d.when), name].filter(Boolean).join(' · ')}</div>
+      <IconButton icon="arrow-left" label="Back to the timer" keys="Esc" className="round glass" onClick={() => go('#/')} />
+      <span className={`sp-time ${d.penalty === 'DNF' ? 'dnf' : ''}`}>{res.main}</span>
+      <div className="sp-meta">
+        <b>{[nb.number && `Solve ${nb.number}`, name].filter(Boolean).join(' in ')}{d.penalty === '+2' && `, ${fmt(d.time)} and a +2`}{d.penalty === 'DNF' && `, ${fmt(d.time)} did not finish`}</b>
+        <span>{whenText(d.when)}{!timed && ', tracked, not timed'}</span>
       </div>
       <div className="sp-actions">
-        {timed && <PenaltyControl value={d.penalty || ''} onPick={(p) => setPenalty(d.id, p)} />}
-        <div className="sp-nav">
-          <button className="btn icon-only ghost" title="Newer solve (↑)" aria-label="Newer solve" disabled={!nb.newer}
-            onClick={() => nb.newer && openSolve(nb.newer)}><Icon name="chevron-up" /></button>
-          <button className="btn icon-only ghost" title="Older solve (↓)" aria-label="Older solve" disabled={!nb.older}
-            onClick={() => nb.older && openSolve(nb.older)}><Icon name="chevron-down" /></button>
-        </div>
-        <button className="btn icon-only ghost danger-hover" title="Delete this solve (Ctrl+Z)" aria-label="Delete this solve"
-          onClick={() => deleteSolve(d.id)}><Icon name="trash" /></button>
+        {timed && <PenaltyControl id={d.id} value={d.penalty || ''} />}
+        <IconButton icon="chevron-up" label="Newer solve" keys="↑" className="ghost" disabled={!nb.newer} onClick={() => nb.newer && openSolve(nb.newer)} />
+        <IconButton icon="chevron-down" label="Older solve" keys="↓" className="ghost" disabled={!nb.older} onClick={() => nb.older && openSolve(nb.older)} />
+        <IconButton icon="trash" label="Delete this solve" keys="Ctrl Z" className="ghost" onClick={() => deleteSolve(d.id)} />
       </div>
     </header>
   );
 }
 
-const CHECKED: Record<string, string> = { ok: 'Checked', mismatch: 'Does not match', unchecked: 'Not checked' };
-
-function Info({ detail: d }: { detail: Detail }) {
-  const check = d.start_check || d.record?.start_check;
-  const inspection = d.record?.inspection;
-  return (
-    <div className="sp-info">
-      <div className="info-item scramble-item">
-        <span className="info-key">Scramble</span>
-        <span className="info-val mono">{d.scramble || d.record?.scramble || '–'}</span>
-      </div>
-      {check && (
-        <div className="info-item">
-          <span className="info-key">Start</span>
-          <span className={`info-val check-${check.status}`}>
-            {`${CHECKED[check.status || ''] || check.status}${check.note ? `: ${check.note}` : ''} (${check.mode === 'scan' ? 'scan' : 'scramble'})`}
-          </span>
-        </div>
-      )}
-      {typeof inspection === 'number' && (
-        <div className="info-item"><span className="info-key">Inspection</span><span className="info-val">{inspection.toFixed(1)} s</span></div>
-      )}
-    </div>
-  );
-}
-
-// ---- video and cube --------------------------------------------------------------------------------
-
-const Video = memo(({ src, player }: { src: string; player: Player }) => {
+/** The solve's video, which starts with the inspection when that was filmed. */
+const Film = memo(({ src, player }: { src: string; player: Player }) => {
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   useLayoutEffect(() => {
@@ -168,14 +122,14 @@ const Video = memo(({ src, player }: { src: string; player: Player }) => {
     return () => player.setVideo(null);
   }, [player, src]);
   return (
-    <div className={`card sp-video ${failed ? 'failed' : ''}`}>
-      <video ref={video} className="sp-video-el" src={src} preload="auto" playsInline muted onClick={player.toggle}
+    <div className="film">
+      <video ref={video} src={src} preload="auto" playsInline muted aria-label="Video of the solve" onClick={player.toggle}
         onLoadedMetadata={() => player.videoReady()} onSeeked={() => player.videoSeeked()} onPause={() => player.videoPaused()}
         onError={() => {
           player.videoFailed();
           setFailed(true);
         }} />
-      <div className="video-failed">The video could not be loaded</div>
+      {failed && <div className="film-failed">The video could not be loaded</div>}
     </div>
   );
 });
@@ -192,108 +146,73 @@ const CubeCanvas = memo(({ player }: { player: Player }) => {
       cube.destroy();
     };
   }, [player, model]);
-  return <canvas ref={canvas} className="cube-canvas" aria-label="3D cube replaying the solve" />;
+  return <canvas ref={canvas} className="cube-canvas" aria-label="3D cube replaying the solve. Drag to turn it, double-click to reset." />;
 });
 
-// ---- transport ------------------------------------------------------------------------------------
-
 function Transport({ player, model, playing, rate }: { player: Player; model: SolveModel; playing: boolean; rate: number }) {
-  const button = (icon: string, label: string, onClick: () => void) => (
-    <button className="btn icon-only ghost" aria-label={label} title={label} onClick={onClick}><Icon name={icon} /></button>
-  );
-  const play = playing ? 'Pause (Space)' : 'Play (Space)';
-  return (
-    <div className="sp-transport">
-      {button('skip-start', model.inspection === null ? 'To the start (Home)' : 'To the start of the inspection (Home)', player.toStart)}
-      {button('step-back', 'Previous move (←)', () => player.step(-1))}
-      <button className="btn icon-only play" aria-label={play} title={play} onClick={player.toggle}><Icon name={playing ? 'pause' : 'play'} /></button>
-      {button('step-forward', 'Next move (→)', () => player.step(1))}
-      <Clock player={player} model={model} />
-      <span className="grow" />
-      <span className="sp-label">Speed</span>
-      <Segmented label="Speed" className="small" options={SPEEDS.map((s) => [s, `${s}×`] as const)} value={rate}
-        onPick={(s) => player.setRate(s)} title={(s, i) => `${s}× (${i + 1})`} />
-    </div>
-  );
-}
-
-function Clock({ player, model }: { player: Player; model: SolveModel }) {
   const time = useRef<HTMLElement>(null);
   const of = useRef<HTMLSpanElement>(null);
-  const move = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => player.onDraw((t, current) => {
-    const n = model.moves.length;
-    const inspecting = model.inspection !== null && t < 0;
-    // Tracked moves can end a little after the timer stopped; the clock stays within the solve.
-    time.current!.textContent = inspecting ? fmtNum(Math.max(0, model.inspection! + t), 1)
-      : fmt(Math.max(0, model.duration ? Math.min(t, model.duration) : t));
-    of.current!.textContent = ` / ${inspecting ? `${fmtNum(model.inspection, 1)} s` : fmt(model.duration || model.tMax)}`;
-    move.current!.textContent = inspecting ? ' · inspection' : current >= 0 ? ` · move ${current + 1} of ${n}` : ` · ${n} moves`;
-  }), [player, model]);
-  return (
-    <span className="sp-clock">
-      <b ref={time} /><span ref={of} /><span ref={move} className="sp-clock-move" />
-    </span>
-  );
-}
-
-// ---- timeline -------------------------------------------------------------------------------------
-
-function Timeline({ player, model, stage, before }: { player: Player; model: SolveModel; stage: number; before: boolean }) {
-  const line = useRef<HTMLDivElement>(null);
-  const head = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<{ x: number; text: string } | null>(null);
   useLayoutEffect(() => player.onDraw((t) => {
-    head.current!.style.left = `${model.x(t)}%`;
+    const looking = model.inspection !== null && t < 0;
+    time.current!.textContent = looking ? fmtNum(Math.max(0, model.inspection! + t), 1) : fmt(Math.max(0, model.duration ? Math.min(t, model.duration) : t));
+    of.current!.textContent = looking ? `of ${fmtNum(model.inspection, 1)} s inspection` : `of ${fmt(model.duration || model.tMax)}`;
   }), [player, model]);
-  const at = (e: React.PointerEvent) => {
-    const r = line.current!.getBoundingClientRect();
-    const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-    return { t: model.timeAt(100 * f), x: e.clientX - r.left, width: r.width };
-  };
-  const onDown = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    line.current!.setPointerCapture(e.pointerId);
-    setHover(null);
-    player.drag(at(e).t);
-  };
-  const onMove = (e: React.PointerEvent) => {
-    const { t, x, width } = at(e);
-    if (line.current!.hasPointerCapture(e.pointerId)) return player.drag(t);
-    const near = model.moves.find((m) => Math.abs((model.x(m.start) / 100) * width - x) < 5 || (t >= m.start && t <= m.end));
-    const text = !near && model.inspection !== null && t < 0
-      ? `Inspection ${fmtNum(Math.max(0, model.inspection + t), 1)} s` : `${fmtNum(t, 2)} s${near ? ` · ${near.move}` : ''}`;
-    setHover({ x, text });
-  };
   return (
-    <div ref={line} className="tl" tabIndex={-1} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => player.drop()}
-      onPointerCancel={() => player.drop()} onPointerLeave={() => setHover(null)}>
-      <Bands model={model} stage={stage} before={before} />
-      <Track model={model} />
-      <div ref={head} className="tl-head" />
-      {hover && <div className="tl-hover" style={{ left: hover.x }}>{hover.text}</div>}
+    <div className="transport glass">
+      <IconButton icon="skip-start" label={model.inspection === null ? 'To the start' : 'To the start of the inspection'} keys="Home" className="ghost" onClick={player.toStart} />
+      <IconButton icon="step-back" label="Previous move" keys="←" className="ghost" onClick={() => player.step(-1)} />
+      <IconButton key={String(playing)} icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} keys="Space" className="play" onClick={player.toggle} />
+      <IconButton icon="step-forward" label="Next move" keys="→" className="ghost" onClick={() => player.step(1)} />
+      <span className="transport-time"><b ref={time} /> <span ref={of} /></span>
+      <Segmented label="Speed" value={rate} onPick={(s) => player.setRate(s)} options={SPEEDS.map((s, i) => [s, `${s}×`, `${s}× (${i + 1})`] as const)} />
     </div>
   );
 }
 
-const span = (model: SolveModel, a: number, b: number) => ({ left: `${model.x(a)}%`, width: `${Math.max(0, model.x(b) - model.x(a))}%` });
+// ---- the timeline ------------------------------------------------------------------------------------
 
-const Bands = memo(({ model, stage, before }: { model: SolveModel; stage: number; before: boolean }) => (
-  <div className="tl-stages">
-    {model.inspection !== null && (
-      <div className={`tl-stage tl-inspection ${before ? 'now' : ''}`} style={span(model, model.tMin, 0)}
-        title={`Inspection: ${fmtNum(model.inspection, 1)} s`}><span>Inspection</span></div>
-    )}
-    {model.stages?.map((s, i) => (
-      <div key={i} className={`tl-stage s${i % 2} ${i === stage ? 'now' : ''}`} style={span(model, s.start, s.end)}
-        title={`${s.name}: ${fmtNum(s.end - s.start, 2)} s (recognition ${fmtNum(s.recognition, 2)} s), ${s.moves} moves`}>
-        <span>{s.name}</span>
+const span = (m: SolveModel, a: number, b: number) => ({ left: `${m.x(a)}%`, width: `${Math.max(0, m.x(b) - m.x(a))}%` });
+
+function Timeline({ player, model, stage, before, moments }: { player: Player; model: SolveModel; stage: number; before: boolean; moments: Moment[] }) {
+  const line = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => player.onDraw((t) => {
+    head.current!.style.transform = `translateX(${model.x(t)}%)`;
+  }), [player, model]);
+  const [tip, setTip] = useState<{ x: number; text: string } | null>(null);
+  const place = (e: React.PointerEvent) => {
+    const r = line.current!.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(r.width, e.clientX - r.left)), width: r.width };
+  };
+  const at = (e: React.PointerEvent) => {
+    const { x, width } = place(e);
+    return model.timeAt((100 * x) / width);
+  };
+  const onMove = (e: React.PointerEvent) => {
+    if (line.current!.hasPointerCapture(e.pointerId)) return player.drag(at(e));
+    const { x, width } = place(e), t = at(e);
+    const near = model.moves.find((m) => Math.abs((model.x(m.start) / 100) * width - x) < 5 || (t >= m.start && t <= m.end));
+    const inspecting = !near && model.inspection !== null && t < 0;
+    setTip({ x, text: inspecting ? `Inspection ${fmtNum(Math.max(0, model.inspection! + t), 1)} s` : `${fmtNum(t, 2)} s${near ? `, ${near.move}` : ''}` });
+  };
+  return (
+    <div className="timeline glass panel">
+      <div ref={line} className="tl" onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        line.current!.setPointerCapture(e.pointerId);
+        setTip(null);
+        player.drag(at(e));
+      }} onPointerMove={onMove} onPointerUp={() => player.drop()} onPointerCancel={() => player.drop()} onPointerLeave={() => setTip(null)}>
+        <Marks model={model} stage={stage} before={before} />
+        {model.list === 'moves' && moments.map((m) => <i key={m.start} className={`tl-doubt ${m.mark || ''}`} style={span(model, m.start, m.end)} />)}
+        <div ref={head} className="tl-head"><i /></div>
       </div>
-    )) || <div className="tl-nostages" style={{ left: `${model.x(0)}%` }}>{model.detail.outcome?.solved === false ? 'No CFOP stages: the moves do not reach solved' : 'No CFOP stages'}</div>}
-  </div>
-));
+      {tip && <div className="tl-tip" style={{ left: tip.x + 16 }}>{tip.text}</div>}
+    </div>
+  );
+}
 
-const Track = memo(({ model }: { model: SolveModel }) => {
+const Marks = memo(({ model, stage, before }: { model: SolveModel; stage: number; before: boolean }) => {
   const kinds = model.changeKinds();
   const pauses: [number, number][] = [];
   let last: number | null = null;
@@ -302,157 +221,97 @@ const Track = memo(({ model }: { model: SolveModel }) => {
     if (last !== null && m.start - last > PAUSE) pauses.push([last, m.start]);
     last = last === null ? m.end : Math.max(last, m.end);
   }
-  const total = model.tMax;
-  const every = total > 60 ? 10 : total > 24 ? 5 : total > 10 ? 2 : 1;
-  const ticks = [];
-  for (let s = 0; s <= model.tMax; s += every) ticks.push(s || 0); // not "-0"
+  const every = model.tMax > 60 ? 10 : model.tMax > 24 ? 5 : model.tMax > 10 ? 2 : 1;
+  const ticks = Array.from({ length: Math.floor(model.tMax / every) + 1 }, (_, i) => i * every);
   return (
     <>
-      <div className="tl-track">
-        {model.inspection !== null && <div className="tl-looking" style={span(model, model.tMin, 0)} />}
-        {pauses.map(([a, b]) => <div key={`p${a}`} className="tl-pause" style={span(model, a, b)} title={`Pause ${fmtNum(b - a, 2)} s`} />)}
-        {model.moves.map((m, i) => <div key={i} className={`tl-move ${kinds[i] || ''}`} style={span(model, m.start, m.end)} />)}
-        {model.duration > 0 && (
-          <>
-            <div className="tl-mark" style={{ left: `${model.x(0)}%` }} title="Timer start" />
-            <div className="tl-mark" style={{ left: `${model.x(model.duration)}%` }} title="Timer stop" />
-          </>
+      <div className="tl-stages">
+        {model.inspection !== null && (
+          <div className={`tl-stage looking ${before ? 'now' : ''}`} style={span(model, model.tMin, 0)} title={`Inspection: ${fmtNum(model.inspection, 1)} s`}>
+            <span>Inspection</span><small>{fmtNum(model.inspection, 1)}</small>
+          </div>
         )}
+        {model.stages?.map((s, i) => (
+          <div key={i} className={`tl-stage ${i === stage ? 'now' : ''}`} style={span(model, s.start, s.end)}
+            title={`${s.name}: ${fmtNum(s.end - s.start, 2)} s, ${s.moves} moves, ${fmtNum(s.recognition, 2)} s to recognise`}>
+            <span>{s.name}</span><small>{fmtNum(s.end - s.start, 1)}</small>
+          </div>
+        )) || <div className="tl-none" style={{ marginLeft: `${model.x(0)}%` }}>{model.detail.outcome?.solved == null ? 'No start state, so no stages.' : 'Stages show once the moves reach solved.'}</div>}
       </div>
-      <div className="tl-axis">{ticks.map((s) => <span key={s} style={{ left: `${model.x(s)}%` }}>{s}s</span>)}</div>
+      <div className="tl-track">
+        {pauses.map(([a, b]) => <b key={a} className="still" style={span(model, a, b)} title={`Pause ${fmtNum(b - a, 2)} s`} />)}
+        {model.moves.map((m, i) => <i key={i} className={kinds[i] || ''} style={span(model, m.start, m.end)} />)}
+        {model.duration > 0 && [0, model.duration].map((t) => <u key={t} style={{ left: `${model.x(t)}%` }} />)}
+      </div>
+      <div className="tl-axis">{ticks.map((t) => <span key={t} style={{ left: `${model.x(t)}%` }}>{t} s</span>)}</div>
     </>
   );
 });
 
-// ---- moves ----------------------------------------------------------------------------------------
+// ---- the moves ---------------------------------------------------------------------------------------
 
-const LISTS: [List, string][] = [['moves', 'Reconstructed'], ['read', 'As read']];
-
-const Moves = memo(({ player, model, current, toggle }: {
-  player: Player; model: SolveModel; current: number; toggle: ((list: List) => void) | null;
+const Moves = memo(({ player, model, current, toggle, landed, moments }: {
+  player: Player; model: SolveModel; current: number; toggle: ((list: List) => void) | null; landed: boolean; moments: Moment[];
 }) => {
   const shown = useMemo(() => model.shown(), [model]);
   const counts = { changed: 0, added: 0, removed: 0 };
   for (const c of model.detail.changes || []) if (c.kind !== 'kept') counts[c.kind]++;
+  let fixes = 0;
   const move = (m: ShownMove, k: number) => {
     const { index } = m;
+    const moment = index === undefined || model.list === 'read' ? undefined : moments.find((x) => index >= x.first && index <= x.last);
+    const doubt = !moment ? '' : moment.mark === 'wrong' ? 'wrong' : moment.mark ? '' : 'doubt';
     const time = index === undefined ? '' : index === current ? 'now' : index < current ? 'past' : '';
     return (
-      <span key={k} className={`mv ${m.kind} ${time}`} title={m.title} data-i={index}
-        onClick={index === undefined ? undefined : () => player.seekIndex(index + 1)}>{m.text}</span>
+      <button key={k} className={`mv ${m.kind} ${time} ${doubt}`} title={m.title} disabled={index === undefined} tabIndex={-1}
+        style={m.kind ? css({ '--k': fixes++ }) : undefined} onClick={() => player.seekIndex(index! + 1)}>{m.text}</button>
     );
   };
-  const label = model.list === 'read' ? 'Moves as read' : model.detail.healed ? 'Moves, reconstructed' : 'Moves';
+  const staged = model.stages && model.list === 'moves';
   return (
-    <section className="card sp-moves">
-      <div className="card-head">
-        <h2>{label}<span className="card-count">{model.moves.length}</span></h2>
-        {model.aligned && (
-          <div className="mv-legend">
-            {(['changed', 'added', 'removed'] as const).map((k) => counts[k] > 0 && (
-              <span key={k}><span className={`mv ${k}`}>R</span>{counts[k]} {k}</span>
-            ))}
-          </div>
-        )}
-        <span className="grow" />
-        {toggle && <Segmented label="Which moves" className="small" options={LISTS} value={model.list} onPick={toggle} title={() => 'Switch moves (H)'} />}
+    <section className={`glass panel sp-moves ${landed ? 'landed' : ''}`}>
+      <div className="panel-head">
+        <h2>{model.list === 'read' || !model.detail.healed ? 'Moves as read' : 'Moves'} <small>{model.moves.length}</small></h2>
+        {toggle && <Segmented label="Which moves" value={model.list} onPick={toggle} options={[['moves', 'Reconstructed', 'Switch (H)'], ['read', 'As read', 'Switch (H)']]} />}
       </div>
-      {model.stages && model.list === 'moves' ? (
-        <div className="mv-rows">
-          {shown.some((m) => m.stage === INSPECTION) && (
-            <div className="mv-row">
-              <span className="mv-stage">Inspection</span>
-              <span className="mv-list">{shown.map((m, i) => m.stage === INSPECTION && move(m, i))}</span>
-            </div>
-          )}
-          {model.stages.map((s, k) => (
-            <div key={k} className="mv-row">
-              <span className="mv-stage">{s.name}</span>
-              <span className="mv-list">{shown.map((m, i) => m.stage !== INSPECTION && Math.max(0, m.stage) === k && move(m, i))}</span>
-            </div>
-          ))}
+      {staged ? [INSPECTION, ...model.stages!.keys()].map((k) => (k !== INSPECTION || shown.some((m) => m.stage === k)) && (
+        <div key={k} className="mv-row">
+          <span className="mv-stage">{k === INSPECTION ? 'Before' : model.stages![k].name}</span>
+          <span className="mv-list">{shown.map((m, i) => (m.stage === INSPECTION ? INSPECTION : Math.max(0, m.stage)) === k && move(m, i))}</span>
         </div>
-      ) : <div className="mv-flow">{shown.map(move)}</div>}
+      )) : <div className="mv-list">{shown.map(move)}</div>}
+      {model.detail.outcome?.solved === false && model.list === 'moves' && (
+        <p className="mv-note">They do not end solved{model.detail.outcome.out_of_place ? `: ${model.detail.outcome.out_of_place} stickers are out of place` : ''}.</p>
+      )}
+      {model.aligned && (
+        <p className="mv-legend">
+          {(['added', 'changed', 'removed'] as const).map((k) => counts[k] > 0 && <span key={k} className={k}>{counts[k]} {k}</span>)}
+          {moments.some((m) => !m.mark) && <span className="doubt">to check</span>}
+        </p>
+      )}
     </section>
   );
 });
 
-// ---- stages and stats -----------------------------------------------------------------------------
+const CHECKED: Record<string, string> = { ok: 'Checked', mismatch: 'Does not match', unchecked: 'Not checked' };
 
-const Stages = memo(({ player, model, stage, before }: { player: Player; model: SolveModel; stage: number; before: boolean }) => {
-  const { stages } = model;
-  if (!stages) {
-    return (
-      <section className="card sp-stages">
-        <div className="card-head"><h2>CFOP stages</h2></div>
-        <p className="empty">{model.detail.outcome?.solved === false ? 'Stages are found only when the moves reach solved.' : 'No stages for this solve.'}</p>
-      </section>
-    );
-  }
-  const total = { all: 0, recognition: 0, moves: 0 };
-  for (const s of stages) {
-    total.all += s.end - s.start;
-    total.recognition += s.recognition || 0;
-    total.moves += s.moves || 0;
-  }
-  return (
-    <section className="card sp-stages">
-      <div className="card-head"><h2>CFOP stages</h2></div>
-      <table className="table">
-        <thead><tr>{['Stage', 'Time', 'Recog.', 'Exec.', 'Moves', 'TPS'].map((x) => <th key={x}>{x}</th>)}</tr></thead>
-        <tbody>
-          {model.inspection !== null && (
-            <tr className={`inspection ${before ? 'now' : ''}`} tabIndex={0} title="Go to the start of the inspection" onClick={player.toStart}
-              onKeyDown={(e) => e.key === 'Enter' && player.toStart()}>
-              <th>Inspection</th><td>{fmtNum(model.inspection, 2)}</td><td colSpan={4} />
-            </tr>
-          )}
-          {stages.map((s, i) => {
-            const open = () => (i > 0 && s.range && model.list === 'moves' ? player.seekIndex(s.range[0]) : player.seek(s.start));
-            return (
-              <tr key={i} className={i === stage ? 'now' : ''} tabIndex={0} title={`Go to the start of ${s.name}`} onClick={open}
-                onKeyDown={(e) => e.key === 'Enter' && open()}>
-                <th>{s.name}</th>
-                <td>{fmtNum(s.end - s.start, 2)}</td>
-                <td className="muted">{fmtNum(s.recognition, 2)}</td>
-                <td className="muted">{fmtNum(s.end - s.start - (s.recognition || 0), 2)}</td>
-                <td>{s.moves ?? '–'}</td>
-                <td>{fmtNum(s.tps, 1)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-        <tfoot>
-          <tr>
-            <th>Total</th>
-            <td>{fmtNum(total.all, 2)}</td>
-            <td className="muted">{fmtNum(total.recognition, 2)}</td>
-            <td className="muted">{fmtNum(total.all - total.recognition, 2)}</td>
-            <td>{total.moves}</td>
-            <td />
-          </tr>
-        </tfoot>
-      </table>
-    </section>
-  );
-});
+const startText = (c: StartCheck) => `${CHECKED[c.status || ''] || c.status}${c.note ? `: ${c.note}` : ''}`;
 
 function Statistics({ detail: d }: { detail: Detail }) {
-  const st = d.stats || {};
-  const rows: [string, string][] = [
-    ['Moves', `${st.stm ?? '–'} STM · ${st.etm ?? '–'} ETM · ${st.htm ?? '–'} HTM · ${st.qtm ?? '–'} QTM`],
-    ['TPS', `${fmtNum(st.tps, 2)} over the moves · ${fmtNum(st.solve_tps, 2)} over the solve`],
-    ['Execution TPS', `${fmtNum(st.execution_tps, 2)} without pauses`],
-    ['Move time', `${fmtNum(st.move_time, 2)} s`],
-    ['Pauses', st.pauses ? `${st.pauses.length} · ${fmtNum(st.pause_time, 2)} s in all · longest ${fmtNum(st.longest_pause, 2)} s` : '–'],
+  const st = d.stats || {}, check = d.start_check || d.record?.start_check;
+  const cells: [string, string, string?][] = [
+    ['Moves', String(st.stm ?? '–'), `${st.stm ?? '–'} STM, ${st.etm ?? '–'} ETM, ${st.htm ?? '–'} HTM, ${st.qtm ?? '–'} QTM`],
+    ['TPS over the solve', fmtNum(st.solve_tps, 1), `${fmtNum(st.tps, 2)} from the first move to the last`], ['TPS without pauses', fmtNum(st.execution_tps, 1)],
+    ['Paused', `${fmtNum(st.pause_time, 1)} s`, st.pauses && `${st.pauses.length} pauses over ${PAUSE} s`], ['Longest pause', `${fmtNum(st.longest_pause, 1)} s`],
+    ['Inspection', typeof d.record?.inspection === 'number' ? `${d.record.inspection.toFixed(1)} s` : '–'],
   ];
   return (
-    <section className="card sp-stats">
-      <div className="card-head"><h2>Stats</h2></div>
-      <dl className="kv">{rows.flatMap(([k, v]) => [<dt key={k}>{k}</dt>, <dd key={`${k}:`}>{v}</dd>])}</dl>
-      <p className="stats-note">
-        Counted on the {d.healed ? 'reconstructed moves' : 'moves as read'}. TPS over the solve divides by the official time.
-      </p>
+    <section className="glass panel sp-stats">
+      <dl>{cells.map(([k, v, more]) => <div key={k} title={more}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      <dl className="sp-from">
+        <dt>Scramble</dt><dd>{d.scramble || d.record?.scramble || '–'}</dd>
+        {check && <><dt>Start</dt><dd>{startText(check)}</dd></>}
+      </dl>
     </section>
   );
 }

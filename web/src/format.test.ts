@@ -41,7 +41,7 @@ test('what a solve offers: reconstruct, retry, stop or nothing', () => {
   expect(label({})).toBe('Reconstruct');
   expect(label({ status: 'failed' })).toBe('Retry');
   expect(label({ status: 'failed', heal_stale: true })).toBe('Retry');
-  expect(label({ status: 'unsure' })).toBe('Retry');
+  expect(label({ status: 'unsure' })).toBe('Reconstruct again');
   expect(label({ status: 'verified' })).toBeNull();
   expect(label({ status: 'verified', heal_stale: true })).toBe('Reconstruct again');
   expect(label({ can_heal: false })).toBeNull();

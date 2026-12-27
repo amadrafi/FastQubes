@@ -2,7 +2,7 @@
 // frames, so that its work is never in the way of the frame that shows the time.
 
 import { useEffect, useState } from 'react';
-import { inFocus, useStore } from '../src/store';
+import { inFocus, useStore } from './store';
 
 /** `inFocus`, true at once and false two frames late. */
 export function useLateFocus(): boolean {

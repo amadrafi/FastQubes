@@ -1,4 +1,4 @@
-// The prototype's controls: Base UI's behaviour (keys, focus, screen readers), our look.
+// The page's controls: Base UI's behaviour (keys, focus, screen readers), our look.
 
 import { Menu } from '@base-ui/react/menu';
 import { Radio } from '@base-ui/react/radio';
@@ -8,7 +8,7 @@ import { Slider } from '@base-ui/react/slider';
 import { Switch } from '@base-ui/react/switch';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { type ReactElement, type ReactNode, useState } from 'react';
-import { Icon } from '../src/components/bits';
+import { Icon } from './bits';
 
 export { Menu };
 

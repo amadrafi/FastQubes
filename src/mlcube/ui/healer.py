@@ -78,6 +78,8 @@ WAITING = ("queued", "reading", "healing")  # in the queue
 DONE = ("verified", "unsure", "failed")  # ``record.healing["status"]``
 NEW, AGAIN, OLD = 0, 1, 2  # priorities: a solve just made, one to heal again, an old one
 SIGHTINGS = 20  # colour sightings that make healed moves worth showing, however unsure
+CHECKING = "verifying"  # how a progress text of the last step begins (``moves.heal`` says it too)
+ROOM = 0.15  # of what is left of the bar, kept for attempts that may turn out to be needed
 PROGRESS_EVERY = 0.25  # seconds between a stage's progress reports (a new kind of step: at once)
 # Seconds a stage takes, for the time left, until some have been timed (``HealQueue.expect``)
 EXPECT = {"reading": 120.0, "healing": 120.0}
@@ -398,8 +400,8 @@ def heal_stage(path: str, models: Models, note: str | None = None, retry: bool =
     of ``RETRIES`` is tried on what is left until one does. The same healing of the same trace
     gives the same answer; these change what it assumes. A retry of an ``unsure`` solve looks for
     a surer healing: every attempt is made until one is verified, else the best is kept (the
-    usual one when none beats it). Each attempt reports its progress afresh (``Progress``: a new
-    one restarts the bar)."""
+    usual one when none beats it). All attempts report into one ``Progress``: the bar is the
+    whole stage's and never goes back, however many are made (``_attempt``)."""
     from mlcube.moves.heal import Settings, heal, learned_algorithms
 
     path = Path(path)
@@ -428,15 +430,27 @@ def heal_stage(path: str, models: Models, note: str | None = None, retry: bool =
                 attempts.append((f"{name} · {what}", changes, one, "live", "never"))
     surer = retry and (record.healing or {}).get("status") == "unsure"
 
+    def runs(again: str, best) -> bool:
+        """Whether an attempt is made, ``best`` being the best healing so far."""
+        if not _solves(best) or surer:
+            return True
+        return again == "always" or (again == "poorly" and _sureness(best)[1] < FITS)
+
     healing, healed_from, setting = None, source, None
+    progress, done = progress_for(path, "healing"), 0.0  # one for the whole stage
     for k, (name, changes, attempt_trace, attempt_source, again) in enumerate(attempts):
-        if _solves(healing) and not surer:
-            poor = _sureness(healing)[1] < FITS
-            if again == "never" or (again == "poorly" and not poor):
-                continue
-        progress = progress_for(path, "healing")
-        told = {} if progress is None else {"progress": _attempt(progress, k, len(attempts),
-                                                                 name, retry)}  # fmt: skip
+        if not runs(again, healing):
+            continue
+        # Its share of the bar: what is left, by the attempts that are to come as far as is
+        # known now. Some room is kept for those that may turn out to be needed.
+        later = [x[-1] for x in attempts[k + 1 :]]
+        known = k > 0 or surer  # before the first attempt an answer is hoped for
+        sure = [x for x in later if (runs(x, healing) if known else x == "always")]
+        end = 1.0 if len(sure) == len(later) else 1.0 - (1.0 - done) * ROOM
+        share = (done, done + (end - done) / (1 + len(sure)))
+        done = share[1]
+        told = {} if progress is None else {"progress": _attempt(progress, share, name,
+                                            _solves(healing), not later)}  # fmt: skip
         result = heal(record, attempt_trace, replace(settings, **changes), **told)
         if k == 0 or _sureness(result) > _sureness(healing):
             healing, healed_from = result, attempt_source
@@ -453,16 +467,21 @@ def heal_stage(path: str, models: Models, note: str | None = None, retry: bool =
     return out
 
 
-def _attempt(progress: Progress, k: int, n: int, name: str, retry: bool) -> Callable:
-    """The ``progress`` of attempt ``k`` of ``n``: "try k of n" first on a retry, what the
-    attempt is after the stage's own words ("verifying" stays first: the page's step comes from
-    it)."""
+def _attempt(progress: Progress, share: tuple[float, float], name: str, answered: bool,
+             last: bool) -> Callable:  # fmt: skip
+    """The ``progress`` of one attempt: it fills its ``share`` of the stage's. The step it tells
+    (``CHECKING`` first in the text: ``HealQueue.progress_of``) is checking once there is an
+    answer (``answered``: the attempts after it look for a better one), not at the end of each
+    attempt, as another may follow (unless it is the ``last``)."""
+    begin, end = share
 
     def report(fraction: float, text: str = "") -> None:
         text = f"{text} · {name}" if name else text
-        if retry and not text.startswith("verifying"):
-            text = f"try {k + 1} of {n} · {text}"
-        progress(fraction, text)
+        if text.startswith(CHECKING):
+            text = text if answered or last else text.replace(CHECKING, "weighing", 1)
+        elif answered:
+            text = f"{CHECKING} · {text}"
+        progress(begin + (end - begin) * min(max(fraction, 0.0), 1.0), text)
 
     return report
 
@@ -564,7 +583,8 @@ class _Run:
     stopped_at: float | None = None
     fraction: float = 0.0
     text: str = ""
-    made: float = 0.0  # when the attempt whose reports are taken made its ``Progress``
+    checking: bool = False  # the last step was reached: it stays, whatever is tried after
+    made: float = 0.0  # when the stage whose reports are taken made its ``Progress``
 
     def took(self, now: float) -> float:
         held = self.stopped + (now - self.stopped_at if self.stopped_at is not None else 0.0)
@@ -698,8 +718,8 @@ class HealQueue:
             elapsed = run.before + took
             overall = elapsed / (elapsed + left) if elapsed + left > 0 else 0.0
             run.overall = max(run.overall, min(overall, 0.999))
-            verifying = stage == "healing" and run.text.startswith("verifying")
-            return {"stage": stage, "step": "verifying" if verifying else stage,
+            run.checking |= stage == "healing" and run.text.startswith(CHECKING)  # nor the step
+            return {"stage": stage, "step": "verifying" if run.checking else stage,
                     "stages": list(run.stages), "fraction": round(run.fraction, 3),
                     "overall": round(run.overall, 3), "text": run.text,
                     "elapsed": round(elapsed, 1), "left": round(left)}  # fmt: skip

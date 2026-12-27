@@ -2,18 +2,15 @@
 // something to bend, and says the timer's state to the corner of the eye. Painted into a tiny canvas
 // that the browser scales up (which blurs it for nothing), and only while its colours change.
 
-import { PALETTE } from '../src/cube3d';
+import { PALETTE } from './cube3d';
 import { reduced } from './look';
 
 const W = 96, H = 60;
 const ROUND = 0.2;
 type Rgb = [number, number, number];
 
-const canvas = document.getElementById('light') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d')!;
-canvas.width = W;
-canvas.height = H;
-const image = ctx.createImageData(W, H);
+let ctx: CanvasRenderingContext2D | null = null;
+let image: ImageData;
 const glow = new Float32Array(W * H * 9); // what each sticker gives to each pixel's colour
 const bright = new Float32Array(W * H); // and how bright the pixel is
 
@@ -53,6 +50,7 @@ function measure() {
 }
 
 function paint() {
+  if (!ctx) return;
   const light = document.documentElement.dataset.theme === 'light';
   const base = light ? [232, 234, 238] : [12, 13, 16];
   const most = light ? 0.52 : 0.52;
@@ -97,10 +95,17 @@ export function shine(facelets: string, { ms = 360, wave = 0 } = {}) {
   step(began);
 }
 
-measure();
-paint();
-addEventListener('resize', () => {
+/** From here on it is seen: `canvas` lies behind the page (index.html). */
+export function lightUp(canvas: HTMLCanvasElement) {
+  canvas.width = W;
+  canvas.height = H;
+  ctx = canvas.getContext('2d')!;
+  image = ctx.createImageData(W, H);
   measure();
   paint();
-});
-addEventListener('look', paint);
+  addEventListener('resize', () => {
+    measure();
+    paint();
+  });
+  addEventListener('look', paint); // light or dark
+}

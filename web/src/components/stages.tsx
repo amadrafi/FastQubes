@@ -2,14 +2,14 @@
 // solid). The solve page shows one solve's, the analytics page the average of many, drawn the same.
 
 import { useEffect, useState } from 'react';
-import { broken, mean } from '../src/analytics';
-import { api } from '../src/api';
-import { PALETTE } from '../src/cube3d';
-import { fmtNum } from '../src/format';
-import { get, sessionId, useStore } from '../src/store';
-import type { Analytics, CaseKind } from '../src/types';
-import type { Player } from '../src/player';
-import type { SolveModel } from '../src/solve-model';
+import { broken, mean } from '../analytics';
+import { api } from '../api';
+import { PALETTE } from '../cube3d';
+import { fmtNum } from '../format';
+import { get, sessionId, useStore } from '../store';
+import type { Analytics, CaseKind } from '../types';
+import type { Player } from '../player';
+import type { SolveModel } from '../solve-model';
 import { css } from './ui';
 
 export const secs = (x: number | null | undefined) => fmtNum(x, 2);
@@ -117,7 +117,7 @@ export function Stages({ id, player, model, stage }: { id: string; player: Playe
         return (
           <button key={k} className={`st-row ${kind ? 'last-layer' : ''} ${k === stage ? 'now' : ''}`}
             aria-label={`${s.name}${name ? `, ${caseName(kind, name)}` : ''}: recognition ${secs(look)} s, execution ${secs(turn)} s${normal ? `, usually ${secs(normal.look)} and ${secs(normal.turn)}` : ''}. Go there.`}
-            onClick={() => (s.range && model.list === 'moves' ? player.seekIndex(s.range[0]) : player.seek(s.start))}>
+            onClick={() => (k > 0 && s.range && model.list === 'moves' ? player.seekIndex(s.range[0]) : player.seek(s.start))}>
             <span className="st-name">
               {sides && <CasePicture sides={sides} size={34} />}
               <span>{s.name}{kind && <small>{s.moves ? name && caseName(kind, name) : 'Skipped'}</small>}</span>

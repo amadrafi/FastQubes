@@ -1,15 +1,14 @@
-// The prototype in a window like the Mac app's: WebKit, with Apple's own glass switched on.
-//   swift prototype/window/main.swift [address]                     to look at
-//   swift prototype/window/main.swift <address> measure.js          runs the script off-screen, prints
-//   swift prototype/window/main.swift <address> measure.js visible  the same in a window on screen
-// `useSystemAppearance` is a private setting of WKPreferences: it is what makes WebKit take
-// `-apple-visual-effect` (docs/design/ui-refresh.md). native/app does not set it.
+// The page in a window like the Mac app's: WebKit, with Apple's own glass switched on as
+// native/app/src/glass.rs does it. For looking at the page in development, and for measuring it.
+//   npm run window [address]                                 to look at (default: npm run dev, on fake data)
+//   swift window/main.swift <address> measure.js             runs the script off-screen, prints
+//   swift window/main.swift <address> measure.js visible     the same in a window on screen
 
 import AppKit
 import WebKit
 
 let args = CommandLine.arguments
-let address = args.count > 1 ? args[1] : "http://127.0.0.1:5210/"
+let address = args.count > 1 ? args[1] : "http://127.0.0.1:5173/static/?mock"
 let script = args.count > 2 ? try! String(contentsOfFile: args[2], encoding: .utf8) : nil
 let onScreen = script == nil || args.count > 3
 
@@ -67,7 +66,7 @@ host.web = WKWebView(frame: frame, configuration: conf)
 host.web.navigationDelegate = host
 host.window = NSWindow(contentRect: frame, styleMask: onScreen ? [.titled, .closable, .resizable, .miniaturizable] : [.borderless],
                        backing: .buffered, defer: false)
-host.window.title = "FastQubes prototype"
+host.window.title = "FastQubes page"
 host.window.isReleasedWhenClosed = false
 host.window.contentMinSize = NSSize(width: 760, height: 528)
 host.window.contentView = host.web

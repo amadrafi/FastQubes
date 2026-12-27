@@ -1,9 +1,8 @@
-// Small shared pieces: icons, progress, choices, the flat cube net.
+// Small shared pieces: icons, progress, the flat cube net.
 
 import { memo } from 'react';
 import { PALETTE } from '../cube3d';
 import { pct } from '../format';
-import type { Penalty } from '../types';
 
 const PATHS: Record<string, string> = {
   'chevron-left': '<path d="M10 3.5 5.5 8l4.5 4.5"/>',
@@ -68,40 +67,6 @@ export function Ring({ fraction = 0, size = 13 }: { fraction?: number; size?: nu
           transform="rotate(-90 8 8)" strokeLinecap="round" />
       </svg>
     </span>
-  );
-}
-
-/** A choice of a few, side by side. */
-export function Segmented<T extends string | number>({ label, options, value, onPick, className = '', title }: {
-  label: string;
-  options: readonly (readonly [T, string])[];
-  value: T;
-  onPick: (v: T) => void;
-  className?: string;
-  title?: (v: T, i: number) => string;
-}) {
-  return (
-    <div className={`seg ${className}`} role="radiogroup" aria-label={label}>
-      {options.map(([v, text], i) => (
-        <button key={v} className={v === value ? 'on' : ''} role="radio" aria-checked={v === value}
-          title={title?.(v, i)} onClick={() => onPick(v)}>{text}</button>
-      ))}
-    </div>
-  );
-}
-
-const PENALTIES: [Penalty, string, string][] = [
-  ['', 'OK', 'No penalty (Ctrl+1)'], ['+2', '+2', '+2 (Ctrl+2)'], ['DNF', 'DNF', 'Did not finish (Ctrl+3)'],
-];
-
-export function PenaltyControl({ value, onPick }: { value: Penalty; onPick: (p: Penalty) => void }) {
-  return (
-    <div className="seg" role="group" aria-label="Penalty">
-      {PENALTIES.map(([v, text, title]) => (
-        <button key={v} className={v === value ? 'on' : ''} aria-pressed={v === value} title={title}
-          onClick={() => onPick(v)}>{text}</button>
-      ))}
-    </div>
   );
 }
 

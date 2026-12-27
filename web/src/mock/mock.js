@@ -1,9 +1,9 @@
 // ?mock: the whole API faked in the browser, so the page can be built and tried without the
 // Python server. Timer rules as in docs/design/timer-app.md; solves are real recorded solves
 // (solves.json here, made from runs/solves) with made-up times, sessions and penalties.
-// ?mock&video=<url> gives the newest solve that video, to try the video sync. ?mock&old sends the
-// healing queue as servers before progress did (no `progress`, no `queued`). ?mock&welcome has not
-// been told how to heal, as an app opened for the first time.
+// ?mock&video=<url> gives the newest solve that video, to try the video sync. ?mock&ends=failed
+// (or verified, unsure) says how healing ends. ?mock&welcome has not been told how to heal, as an app
+// opened for the first time.
 
 import { CubeModel } from '../cube3d';
 import CUBE from './cube.json';
@@ -14,6 +14,7 @@ const model = new CubeModel(CUBE);
 const SOLVED = 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB';
 const params = new URLSearchParams(location.search);
 const VIDEO = params.get('video');
+const ENDS = params.get('ends') || 'unsure'; // as most real ones end
 
 // ---- camera placeholder ---------------------------------------------------------------------
 
@@ -174,7 +175,8 @@ function runQueue() {
         s.status = 'healing';
         job = { ...job, stage: 'healing', began: t, stopped: 0, stoppedAt: null, spent: took(job, t) };
       } else {
-        s.status = TEMPLATES[s.template].solved ? 'verified' : s.retry ? 'unsure' : 'failed';
+        s.status = TEMPLATES[s.template].solved ? ENDS : s.retry ? 'unsure' : 'failed';
+        s.marks = {};
         s.retried = !!s.retry;
         s.stale = false;
         job = null;
@@ -202,14 +204,9 @@ function stageProgress(j, t) {
     const frames = 1500;
     return f < 0.9 ? [f, `frame ${Math.round((f / 0.9) * frames)} of ${frames}`] : [0.9, 'finding the moves and colours'];
   }
-  if (f >= 0.9) return [0.95, 'verifying'];
-  const pass = f < 0.45 ? 1 : 2;
-  const within = pass === 1 ? f / 0.45 : (f - 0.45) / 0.45;
-  const [start, share] = pass === 1 ? [0, 0.475] : [0.475, 0.3167];
-  const back = within < 0.5;
-  const of = back ? 45 : 46;
-  const done = Math.max(1, Math.round((back ? within * 2 : within * 2 - 1) * of));
-  return [start + share * within, `pass ${pass} of 3 · ${back ? 'back from solved, ' : ''}stretch ${done} of ${of}`];
+  if (f >= 0.5) return [f, `verifying · pass ${1 + Math.floor((f - 0.5) * 5.9)} of 3 · from the live moves`]; // there is an answer: others are tried
+  const of = 46;
+  return [f, `pass ${1 + Math.floor(f * 5.9)} of 3 · stretch ${Math.max(1, Math.round(((f * 5.9) % 1) * of))} of ${of}`];
 }
 
 // HealQueue._stage_left: what usually remains, then more and more what the rate says.
@@ -250,8 +247,27 @@ function healingOf(s, tp) {
     note: s.status === 'failed' ? 'could not be matched to a solved cube' : (tp.record.healing?.note || 'solved after 4 fixes'), verification: s.status === 'failed' ? null : verification };
 }
 
+// Three moments spread over the solve, as analytics/doubts.py picks them.
+function doubts(s, moves) {
+  if (!['verified', 'unsure'].includes(s.status)) return null;
+  const at = s.status === 'unsure' && moves.length > 11 ? [0.16, 0.5, 0.83] : [];
+  return { wide: 0, moments: at.map((share, i) => {
+    const first = Math.floor(share * moves.length), last = first + (i % 2);
+    return { start: moves[first].start, end: moves[last].end, first, last, mark: s.marks?.[moves[first].start] ?? null };
+  }) };
+}
+
 function detail(s) {
   const tp = TEMPLATES[s.template];
+  const all = whole(s, tp);
+  const end = WAITING.includes(s.status) ? s.before : s.status;
+  if (tp.read && !['verified', 'unsure'].includes(end)) { // the moves as read, until it is healed
+    Object.assign(all, { moves: tp.read ?? tp.moves, changes: null, stages: null, solved: false, healed: false, outcome: { solved: false, out_of_place: 23 } });
+  }
+  return { ...all, doubts: all.healed ? doubts(s, all.moves) : null };
+}
+
+function whole(s, tp) {
   const check = s.start_check;
   return {
     ...summary(s),
@@ -311,7 +327,8 @@ function stats(list) {
 
 // ---- the timer ------------------------------------------------------------------------------
 
-const settings = { inspection: false, hold_time: 0.3, start_mode: 'scramble', solve_display: 'camera', camera: null, view: 'overhead', video_gb: 5, heal_mode: params.has('welcome') ? null : 'manual' };
+const settings = { inspection: false, hold_time: 0.3, start_mode: 'scramble', solve_display: 'camera', camera: null, view: 'overhead', video_gb: 5, heal_mode: params.has('welcome') ? null : 'manual',
+  theme: params.get('theme') || 'system', glass: params.get('glass') !== 'solid', reduce_motion: params.has('still') };
 let phase = 'idle';
 let back = 'idle'; // where a released hold goes back to
 let holdAt = null, inspAt = null, runAt = null, pressedIdle = false;
@@ -507,13 +524,8 @@ function queueSnapshot() {
     queued.push({ id: s.id, position: queued.length + 1, wait: Math.round(wait) });
     wait += (hasVideo(s) ? STAGE_SECONDS.reading : 0) + STAGE_SECONDS.healing;
   }
-  const out = { length: order.length, current: job ? job.id : null, stage: job ? job.stage : null,
+  return { length: order.length, current: job ? job.id : null, stage: job ? job.stage : null,
     paused: order.length > 0 && inAttempt(), progress, queued };
-  if (params.has('old')) {
-    delete out.progress;
-    delete out.queued;
-  }
-  return out;
 }
 
 function snapshot() {
@@ -713,6 +725,12 @@ async function handle(method, path, query, body) {
     runQueue();
     emitSolves();
     emit();
+    return json(detail(s));
+  }
+  if ((m = /^\/api\/solves\/([^/]+)\/marks$/.exec(path)) && method === 'POST') {
+    const s = solves.find((x) => x.id === m[1]);
+    if (!s) return json({ error: 'no such solve' }, 404);
+    s.marks = { ...s.marks, [body.start]: body.mark || null };
     return json(detail(s));
   }
   if ((m = /^\/api\/solves\/([^/]+)$/.exec(path))) {

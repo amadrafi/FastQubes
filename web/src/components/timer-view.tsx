@@ -1,31 +1,39 @@
-// The timer: scramble, the big clock, the camera, the start check and the moves heard live.
+// The timer. The time stands in one place through every phase; what is around it comes and goes.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { deleteSolve, openSolve, scramble, send, setPenalty } from '../actions';
 import { api } from '../api';
 import { timerFace } from '../clock';
+import { Icon, Net } from './bits';
+import { openSettings } from './settings';
 import { PALETTE } from '../cube3d';
-import { fmtNum, sentence } from '../format';
+import { fmt, fmtNum, sentence } from '../format';
 import { get, isIdle, phaseOf, useStore } from '../store';
-import type { StartCheck } from '../types';
+import type { Penalty, StartCheck } from '../types';
 import { alerts } from '../voice';
-import { Icon, Net, PenaltyControl } from './bits';
+import { useLateFocus } from '../late';
+import { reduced } from '../look';
+import { useBest } from '../moments';
+import { css, IconButton, Segmented } from './ui';
 
 export function TimerView() {
   const state = useStore((s) => s.snap?.scramble?.state);
   return (
     <section className="timer-view">
-      <ScrambleBar />
-      <button className="btn cancel-btn" title="Cancel (Esc)" onClick={() => send('escape')}>Cancel <kbd>Esc</kbd></button>
-      <div className="timer-area">
-        <Clock />
-        <LastActions />
-      </div>
       <Camera />
-      <CheckCard />
-      <div className="card net-card" title="The scrambled cube, white top and green front">
-        <Net colours={state} label="Scrambled cube" />
+      <ScrambleBar />
+      <div className="timer-area">
+        <div className="slab glass" />
+        <Clock />
+        <After />
       </div>
+      <div className="side">
+        <CheckCard />
+        <div className="glass panel net-card">
+          <Net colours={state} label="Scrambled cube, white top and green front" />
+        </div>
+      </div>
+      <button className="btn cancel-btn" onClick={() => send('escape')}>Cancel <kbd>Esc</kbd></button>
       <LiveStrip />
     </section>
   );
@@ -35,20 +43,23 @@ function ScrambleBar() {
   const { text, can_prev } = useStore((s) => s.snap?.scramble) || {};
   const idle = useStore(isIdle);
   return (
-    <header className="scramble-bar">
-      <button className="btn icon-only ghost" title="Previous scramble (←)" aria-label="Previous scramble"
-        disabled={!idle || !can_prev} onClick={() => scramble('prev')}><Icon name="chevron-left" size={18} /></button>
-      <div className="scramble" aria-live="polite" title={text ? 'Scramble (WCA orientation: white top, green front)' : ''}>{text}</div>
-      <button className="btn icon-only ghost" title="Next scramble (→)" aria-label="Next scramble"
-        disabled={!idle} onClick={() => scramble('next')}><Icon name="chevron-right" size={18} /></button>
+    <header className="scramble-bar glass">
+      <IconButton className="ghost rail-open" icon="chart" label="Solves" onClick={() => document.body.classList.toggle('rail-shown')} />
+      <IconButton className="ghost" icon="chevron-left" label="Previous scramble" keys="←" disabled={!idle || !can_prev} onClick={() => scramble('prev')} />
+      <div className="scramble" aria-live="polite" aria-label={text}>
+        {text?.split(' ').map((m, i) => <span key={`${text}${i}`} style={css({ '--k': i })}>{m}</span>)}
+      </div>
+      <IconButton className="ghost" icon="chevron-right" label="Next scramble" keys="→" disabled={!idle} onClick={() => scramble('next')} />
+      <IconButton className="ghost rail-open" icon="sliders" label="Settings" keys="," onClick={() => void openSettings()} />
     </header>
   );
 }
 
-/** Written on every frame, past React: it changes a hundred times a second. */
+/** Written on every frame, past React: it changes a hundred times a second, and no animation ever
+ * touches it. */
 function Clock() {
-  const timer = useRef<HTMLDivElement>(null);
-  const sub = useRef<HTMLDivElement>(null);
+  const time = useRef<HTMLDivElement>(null);
+  const hint = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let raf = 0, shown = '';
     const tick = () => {
@@ -59,34 +70,53 @@ function Clock() {
       const last = solves.find((s) => s.id === snap?.last_solve) || null;
       const face = timerFace(snap, last, now);
       const key = `${face.text}|${face.cls}|${face.hint}`;
-      if (key === shown || !timer.current || !sub.current) return;
+      if (key === shown || !time.current || !hint.current) return;
       shown = key;
-      timer.current.textContent = face.text;
-      timer.current.className = `timer ${face.cls}`;
-      sub.current.textContent = face.hint;
+      time.current.textContent = face.text;
+      time.current.className = `time ${face.cls}`;
+      hint.current.textContent = face.hint;
     };
     tick();
     return () => cancelAnimationFrame(raf);
   }, []);
   return (
     <>
-      <div ref={timer} className="timer" aria-live="off" />
-      <div ref={sub} className="timer-sub" />
+      <div ref={time} className="time" aria-live="off" />
+      <div className="under">
+        <i className="hold-bar" aria-hidden="true" />
+        <i className="inspect-bar" aria-hidden="true" />
+        <div ref={hint} className="timer-sub" />
+      </div>
     </>
   );
 }
 
-function LastActions() {
+const PENALTIES: [Penalty, string, string][] = [['', 'OK', 'No penalty (Ctrl+1)'], ['+2', '+2', 'Ctrl+2'], ['DNF', 'DNF', 'Did not finish (Ctrl+3)']];
+
+export const PenaltyControl = ({ id, value }: { id: string; value: Penalty }) => (
+  <Segmented label="Penalty" className={`penalty p${PENALTIES.findIndex(([p]) => p === value)}`} options={PENALTIES} value={value} onPick={(p) => setPenalty(id, p)} />
+);
+
+/** After the stop: what the solve was, and what can be done with it. */
+function After() {
   const id = useStore((s) => (phaseOf(s) === 'stopped' ? s.snap?.last_solve : null));
   const penalty = useStore((s) => s.solves.find((x) => x.id === id)?.penalty ?? s.snap?.timer?.result?.penalty ?? '');
-  if (!id) return null;
+  const best = useBest();
+  const focus = useLateFocus();
+  if (!id || focus) return null;
   return (
-    <div className="last-actions">
-      <PenaltyControl value={penalty} onPick={(p) => setPenalty(id, p)} />
-      <button className="btn" title="Open this solve" onClick={() => openSolve(id)}>Replay <Icon name="arrow-right" size={14} /></button>
-      <button className="btn icon-only ghost" title="Delete this solve (Ctrl+Z)" aria-label="Delete this solve" onClick={() => deleteSolve(id)}>
-        <Icon name="trash" />
-      </button>
+    <div className="after">
+      {best && (
+        <div className="best" role="status">
+          <span className="best-stickers" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} style={css({ '--k': (i % 3) + Math.floor(i / 3) })} />)}</span>
+          New best{best.by !== null && <span>{fmt(best.by)} s faster</span>}
+        </div>
+      )}
+      <div className="last-actions">
+        <PenaltyControl id={id} value={penalty} />
+        <button className="btn" onClick={() => openSolve(id)}><Icon name="play" size={13} />Replay</button>
+        <IconButton icon="trash" label="Delete this solve" keys="Ctrl Z" className="ghost" onClick={() => deleteSolve(id)} />
+      </div>
     </div>
   );
 }
@@ -97,12 +127,7 @@ const PAGE = Math.random().toString(36).slice(2);
 let streams = 0;
 
 /** The live picture (MJPEG). It runs only while this view shows; asked for again when it fails. */
-function Camera() {
-  const { fps, camera, camera_error: error } = useStore((s) => {
-    const live = s.snap?.live || {};
-    return { fps: Math.round(live.fps || 0), camera: live.camera, camera_error: live.camera_error };
-  });
-  const [off, setOff] = useState(false);
+function Picture({ onOff }: { onOff: (off: boolean) => void }) {
   const [fails, setFails] = useState(0);
   const [stream, setStream] = useState(() => ++streams); // in the address: a new one is a new stream
   const img = useRef<HTMLImageElement>(null);
@@ -118,24 +143,58 @@ function Camera() {
     const again = setTimeout(() => setStream(++streams), 3000);
     return () => clearTimeout(again);
   }, [fails]);
-  const ok = !camera || camera === 'ok';
-  const rate = fps ? `${fps} fps` : '';
-  const trouble = camera === 'slow' ? 'quick turns may be missed' : `camera ${camera}`;
-  const src = window.MLCUBE_MOCK?.camera || `/camera.mjpg?page=${PAGE}&stream=${stream}`;
   return (
-    <div className={`card camera-card ${off ? 'off' : ''} ${error ? 'down' : ''}`}>
-      <img ref={img} className="camera" alt="Live camera" src={src} onLoad={() => setOff(false)}
-        onError={() => {
-          setOff(true);
-          setFails((n) => n + 1);
-        }} />
-      <span className={`camera-badge ${ok ? '' : 'bad'}`}>{ok ? rate : [rate, trouble].filter(Boolean).join(' · ')}</span>
-      <div className="camera-off" role="status">{error || 'Camera not available. Trying again…'}</div>
+    <img ref={img} className="camera" alt="Live camera" src={window.MLCUBE_MOCK?.camera || `/camera.mjpg?page=${PAGE}&stream=${stream}`}
+      onLoad={() => onOff(false)} onError={() => {
+        onOff(true);
+        setFails((n) => n + 1);
+      }} />
+  );
+}
+
+/** A card under the time, which grows to the whole window when the solve starts. The layout changes
+ * at once and the way there is a transform, so the clock waits for nothing. */
+function Camera() {
+  const { fps, state, error } = useStore((s) => {
+    const live = s.snap?.live || {};
+    return { fps: Math.round(live.fps || 0), state: live.camera || 'ok', error: live.camera_error };
+  });
+  const [off, setOff] = useState(false);
+  const display = useStore((s) => s.snap?.settings?.solve_display);
+  const focus = useLateFocus() && display !== 'timer';
+  const status = useStore((s) => s.snap?.check?.status);
+  const card = useRef<HTMLDivElement>(null);
+  const was = useRef<DOMRect | null>(null);
+  useLayoutEffect(() => {
+    const el = card.current!;
+    const now = el.getBoundingClientRect(), before = was.current;
+    was.current = now;
+    if (!before?.width || !now.width || reduced()) return;
+    const k = Math.max(before.width / now.width, before.height / now.height);
+    const x = before.x + before.width / 2 - now.x - now.width / 2, y = before.y + before.height / 2 - now.y - now.height / 2;
+    const move = el.animate([{ transform: `translate(${x}px, ${y}px) scale(${k})` }, { transform: 'none' }],
+      { duration: 380, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    return () => move.cancel();
+  }, [focus]);
+  useEffect(() => {
+    const el = card.current!;
+    const seen = new ResizeObserver(() => { was.current = el.getBoundingClientRect(); });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  const trouble = state === 'ok' ? '' : state === 'slow' ? 'quick turns may be missed' : `camera ${state}`;
+  const says = error || (off ? 'Camera not available. Trying again…' : '');
+  return (
+    <div ref={card} className={`camera-card ${says ? 'off' : ''}`}>
+      <Picture onOff={setOff} />
+      <span className={`camera-badge ${trouble ? 'bad' : ''}`}>{[fps ? `${fps} fps` : '', trouble].filter(Boolean).join(', ')}</span>
+      <span className="camera-check">{status === 'ok' && <Icon name="check" size={13} />}{CHECK_TEXT[status || 'unchecked'][0]}</span>
+      <div className="camera-off" role="status">{says}</div>
     </div>
   );
 }
 
-// ---- the start check ------------------------------------------------------------------------------
+// ---- the start check -------------------------------------------------------------------------------
 
 const CHECK_TEXT: Record<NonNullable<StartCheck['status']>, [string, string]> = {
   waiting: ['Checking the start state', 'Show the top face to the camera.'],
@@ -147,9 +206,9 @@ const CHECK_TEXT: Record<NonNullable<StartCheck['status']>, [string, string]> = 
 const GLYPH: Record<string, string> = { ok: 'check', mismatch: 'warn', unchecked: 'x' };
 const NAMED: Record<string, string> = { white: 'U', red: 'R', green: 'F', yellow: 'D', orange: 'L', blue: 'B' };
 
-function Facing({ colour, where }: { colour: string; where: string }) {
-  return <><span className="swatch" style={{ background: PALETTE[NAMED[colour]] || '#666' }} />{`${colour} ${where}`}</>;
-}
+const Facing = ({ colour, where }: { colour: string; where: string }) => (
+  <span><span className="swatch" style={{ background: PALETTE[NAMED[colour]] || '#666' }} />{`${colour} ${where}`}</span>
+);
 
 function CheckCard() {
   const check = useStore((s) => s.snap?.check) || {};
@@ -157,64 +216,45 @@ function CheckCard() {
   const front = useStore((s) => s.snap?.live?.front);
   const idle = useStore((s) => isIdle(s) || phaseOf(s) === 'scanning');
   const status = check.status || 'unchecked';
-  const [title, fallback] = CHECK_TEXT[status] || [status, ''];
+  const [title, fallback] = CHECK_TEXT[status];
+  const scan = status === 'scanning' ? check.scan : null;
+  const seen = Object.values(scan?.faces || {}).filter((n) => n > 0).length;
   return (
-    <div className="card check-card" aria-live="polite" data-status={status}>
+    <div className="glass panel check-card" aria-live="polite" data-status={status}>
       <div className="check-head">
-        <span className={`check-icon ${status}`}>{GLYPH[status] ? <Icon name={GLYPH[status]} size={14} /> : <span className="spin" />}</span>
+        <span key={status} className={`check-icon ${status}`}>{GLYPH[status] ? <Icon name={GLYPH[status]} size={14} /> : <span className="spin" />}</span>
         <span className="check-title">{title}</span>
-        {idle && (
-          <button className="btn ghost small" title="Start the check again (Esc)" onClick={() => send('escape')}>
-            {status === 'scanning' ? 'Restart scan' : 'Check again'}
-          </button>
-        )}
       </div>
       <p className="check-note">{sentence(check.note) || fallback}</p>
-      {status === 'scanning' && check.scan && <Scan facelets={check.scan.facelets} faces={check.scan.faces || {}} />}
+      {scan && (
+        <>
+          <Net className="scan-net" colours={scan.facelets} label="Faces scanned so far" />
+          <p className="check-note">{seen} of 6 faces seen</p>
+        </>
+      )}
       <div className="check-foot">
-        <span>{check.mode === 'scan' ? 'Scan each solve' : 'Scramble, checked by camera'}</span>
-        {(up || front) && (
-          <span className="facing">
-            {up && <Facing colour={up} where="on top" />}
-            {front && <Facing colour={front} where="in front" />}
-          </span>
-        )}
+        <span className="facing">
+          {check.mode === 'scan' && !scan && <span>Scan each solve</span>}
+          {up && <Facing colour={up} where="on top" />}
+          {front && <Facing colour={front} where="in front" />}
+        </span>
+        {idle && <button className="btn small ghost" title="Start the check again (Esc)" onClick={() => send('escape')}>{scan ? 'Restart scan' : 'Check again'}</button>}
       </div>
     </div>
   );
 }
 
-function Scan({ facelets, faces }: { facelets?: (string | null)[]; faces: Record<string, number> }) {
-  const seen = Object.values(faces).filter((n) => n > 0).length;
-  return (
-    <>
-      <Net className="scan-net" colours={facelets} label="Faces scanned so far" />
-      <div className="scan-progress">
-        <span>{seen} of 6 faces seen</span>
-        <span className="scan-faces">
-          {[...'URFDLB'].map((f) => (
-            <span key={f} className={`scan-face ${faces[f] ? 'seen' : ''}`} title={`${f}: ${faces[f] || 0} readings`}
-              style={{ '--c': PALETTE[f] } as React.CSSProperties} />
-          ))}
-        </span>
-      </div>
-    </>
-  );
-}
+// ---- the moves heard live ----------------------------------------------------------------------------
 
 function LiveStrip() {
   const moves = useStore((s) => s.snap?.live?.moves) || [];
   const tps = useStore((s) => fmtNum(s.snap?.live?.tps, 1));
-  const from = Math.max(0, moves.length - 28);
+  const from = Math.max(0, moves.length - 24);
   return (
-    <div className="live-strip">
-      <div className="live-moves">
-        {moves.slice(from).map((m, i) => <span key={from + i} className={from + i === moves.length - 1 ? 'mv last' : 'mv'}>{m}</span>)}
-      </div>
-      <div className="live-side">
-        <span className="live-count">{moves.length ? `${moves.length} moves` : ''}</span>
-        <span className="live-tps"><b>{tps}</b> TPS</span>
-      </div>
+    <div className="live-strip glass">
+      <div className="live-moves">{moves.slice(from).map((m, i) => <span key={from + i}>{m}</span>)}</div>
+      <span className="live-count"><b>{moves.length}</b> moves</span>
+      <span className="live-count"><b>{tps}</b> TPS</span>
     </div>
   );
 }

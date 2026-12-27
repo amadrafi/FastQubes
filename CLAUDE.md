@@ -65,6 +65,7 @@ ruff check . && ruff format .                 # lint + format, line length 100
 
 ```bash
 cd web && npm test && npm run dev             # the page: tests; dev server (?mock: fake data)
+cd web && npm run window                      # that page in a WebKit window with Apple's glass, as the app shows it
 cd native/heal && cargo test --no-default-features && cargo clippy --release
 packaging/macos/build_app.sh                  # the whole Mac app -> dist/FastQubes.app (~10 min)
 ```
@@ -152,12 +153,12 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   one solve; n marks the last solve as not solved. REPLAY (h): `ui/replay.py` `HistoryScreen` (Pillow text,
   `ui/cube3d.py` cube), all keys go to it until b/q.
 - **Mac app** (`native/app`, Tauri 2, stable Rust): `src/engine.rs` starts and stops the engine (`web/main.py --app`: any
-  free port, ends when its stdin closes), `src/main.rs` the window, menu and `fastqubes:` links; the page has no access
-  to the app. `FASTQUBES_ENGINE="<shell command>"` runs a checkout's engine in it. Log: `~/Library/Logs/FastQubes/`.
+  free port, ends when its stdin closes), `src/main.rs` the window, menu and `fastqubes:` links, `src/glass.rs` switches
+  Apple's Liquid Glass on for the page (a private WebKit setting); the page has no access to the app. `FASTQUBES_ENGINE="<shell command>"` runs a checkout's engine in it. Log: `~/Library/Logs/FastQubes/`.
 - **Timer app** (`docs/design/timer-app.md` is the contract: decisions, HTTP API, JSON, timer rules): `web/`
   (React + TypeScript + Vite: `src/store.ts` state outside React, `useStore(pick)` redraws only on a changed value;
   `actions.ts`, `keys.ts`, `clock.ts`, `solve-model.ts` + `player.ts` the replay, `cube3d.ts` canvas cube built from
-  `GET /api/cube`; what changes every frame is drawn past React; `?mock` runs it on fake data) served by `src/mlcube/web/server.py`
+  `GET /api/cube`; what changes every frame is drawn past React; components on Base UI (`components/ui.tsx`); `?mock` runs it on fake data) served by `src/mlcube/web/server.py`
   (standard library `ThreadingHTTPServer`: API, server-sent events, MJPEG, video with Range). `web/controller.py`
   `TimerApp` (one `update` per frame, camera-free for tests) runs the timer (`web/timer.py`, pure rules), the scramble
   (`analytics/scramble.py`, kociemba random-state), the start check (`web/check.py`, top face vs scramble) or scan,
@@ -172,13 +173,21 @@ Two detection paths share one output type, `CubeDetection` (`mlcube/detection/cu
   waits for cameras. Python opens the camera, never the page. The server refuses requests other sites make
   (`server.py` `_guard`). `video_gb` (0 in a checkout: keep all) deletes the oldest videos.
   `analytics/transfer.py` copies solves in from another folder.
+  Its look is `docs/design/ui-refresh.md`: `light.ts` (the cube's top face, out of focus, behind everything), `look.ts` (light or
+  dark, glass, motion: engine settings, as the page's port changes), `moments.ts` (new best, reconstruction ended). Rules:
+  the time never moves and nothing animates it; after a stop all else waits two frames (`late.ts`); never `url()` in
+  `backdrop-filter` (WebKit drops the whole filter); glass on an empty layer (`.glass::before`); striped = hands still,
+  solid = turning; no `<style>` or `style="..."` text (CSP).
   People read "Reconstruct" for healing (page, Settings, landing page, notes); code, API and files say heal.
+  `verified` and `unsure` are not shown either: both read "Reconstructed", with short stretches in doubt to check beside the
+  video (`analytics/doubts.py`; the answers are saved as `healing["marks"]`, not used by healing yet).
   Healing runs when asked at the top of the solve page or on a solve in the rail (Reconstruct, Retry, Stop: `POST /api/solves/<id>/heal`) or for every
   new solve (setting `heal_mode`: null until the page's `welcome.tsx` has asked) through
   `ui/healer.py` `HealQueue` (first asked first, one worker process; removing a solve kills its worker). A solve
   is healed from the video's moves and from the live ones, both with the video's stickers, and the answer that
   explains more of the video is kept (`heal.explained`); if neither solves, from the live reading alone; a Retry (failed or unsure) also tries
   `healer.RETRIES`; of an unsure solve it keeps a verified result, else the surest.
+  All attempts fill one progress bar, which never goes back (`heal_stage`, `_attempt`).
 - **Turn pipeline** (`moves/reader.py` is what the app calls; `cube_app.py` uses the newest models by default):
   `moves/turn_model.py` (`TurnModel`: 160 px crops of the current frame and 33 / 67 ms earlier, YOLO11n backbone; call it
   in time order) → inner features → `moves/sequence.py` (small CTC network on numpy, weights from `.pt` or `.npz`; 7 frames of context each way; two quick flicks

@@ -24,10 +24,16 @@ DEFAULTS = {
     "view": "overhead",  # where the camera is (``mlcube.moves.view.PRESETS``)
     "video_gb": 0,  # the solves' videos kept, oldest deleted first; 0: all of them
     "heal_mode": None,  # "auto": every new solve is healed; None: not asked yet, as "manual"
+    # how the page looks: kept here, as its address (and so what a browser keeps) changes
+    "theme": "system",
+    "glass": True,  # False: solid panels
+    "reduce_motion": False,  # True: always; False: as the Mac says
 }
 START_MODES = ("scramble", "scan")
 SOLVE_DISPLAYS = ("camera", "timer", "small_camera")
 HEAL_MODES = (None, "manual", "auto")
+THEMES = ("system", "light", "dark")
+SWITCHES = ("inspection", "glass", "reduce_motion")
 MAX_HOLD = 3.0  # seconds
 MAX_VIDEO_GB = 1000
 
@@ -38,9 +44,9 @@ def check(changes: dict) -> dict:
     for key, value in changes.items():
         if key not in DEFAULTS:
             raise ValueError(f"unknown setting {key!r}")
-        if key == "inspection":
+        if key in SWITCHES:
             if not isinstance(value, bool):
-                raise ValueError("inspection must be true or false")
+                raise ValueError(f"{key} must be true or false")
         elif key == "hold_time":
             if isinstance(value, bool) or not isinstance(value, int | float):
                 raise ValueError("hold_time must be a number of seconds")
@@ -62,6 +68,8 @@ def check(changes: dict) -> dict:
                 raise ValueError(f"video_gb must be a number from 0 to {MAX_VIDEO_GB}")
         elif key == "heal_mode" and value not in HEAL_MODES:
             raise ValueError("heal_mode must be manual or auto, or null to be asked")
+        elif key == "theme" and value not in THEMES:
+            raise ValueError(f"theme must be one of {', '.join(THEMES)}")
         out[key] = value
     return out
 

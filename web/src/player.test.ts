@@ -80,3 +80,16 @@ test('the clock keeps to the video, and ends the solve without it', () => {
   player.setPlaying(true); // from the end: again from the inspection
   expect([shown(player), video.play.mock.calls.length]).toEqual([-8, 1]);
 });
+
+test('a pause told late does not stop what was started since', () => {
+  vi.stubGlobal('requestAnimationFrame', () => 0);
+  const { video, player } = setup();
+  player.setPlaying(true);
+  player.setPlaying(false);
+  player.setPlaying(true);
+  player.videoPaused(); // of the pause before, while the video plays
+  expect(player.view.playing).toBe(true);
+  Object.assign(video, { paused: true }); // the Mac's own pause key
+  player.videoPaused();
+  expect(player.view.playing).toBe(false);
+});
