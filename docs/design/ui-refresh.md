@@ -19,7 +19,8 @@ reconstruction ends, and switches light and dark, glass and motion. `?welcome` s
 | ![Timer](img/ui-refresh-idle-dark.jpg) | ![Ready](img/ui-refresh-ready.jpg) |
 | ![Running](img/ui-refresh-running.jpg) | ![New best](img/ui-refresh-new-best.jpg) |
 | ![Reconstructing](img/ui-refresh-reconstructing-light.jpg) | ![Checking moments](img/ui-refresh-check-moves.jpg) |
-| ![Settings](img/ui-refresh-settings-light.jpg) | |
+| ![Settings](img/ui-refresh-settings-light.jpg) | ![Stages of a solve](img/ui-refresh-stages.jpg) |
+| ![Analytics](img/ui-refresh-analytics.jpg) | |
 
 ## The idea
 
@@ -67,9 +68,8 @@ There is a third make, solid, for `prefers-reduced-transparency` and in Settings
 Not taken: NumberFlow (MIT) writes a `<style>` element, which the engine's Content-Security-Policy forbids; a
 JavaScript animation library, as the browser does all that is used here; fonts, as the Mac's own has the wide digits.
 
-Size, minified (gzip), without the mock: the shipping page 316 KB (99 KB), the prototype 540 KB (about 175 KB), without
-the analytics page. Base UI's parts are at most 307 KB (99 KB) of that. All of it comes from the Mac itself. CSS stays
-at 38 KB.
+Size, minified (gzip), without the mock: the shipping page 316 KB (99 KB), the prototype 559 KB (about 181 KB). Base UI's parts are at most 307 KB (99 KB) of that. All of it comes from the Mac itself. CSS is
+46 KB instead of 38.
 
 ## Measured
 
@@ -122,6 +122,22 @@ The saved statuses stay. The answers are kept in the browser here; the engine wo
 `POST /api/solves/<id>/marks`), and could later heal again around moves known to be right or wrong. Not decided: whether a
 poorly fitting answer looks different. The confidence score is being reworked, so no wording rests on a percentage.
 
+## Recognition and execution
+
+Asked for on 27 December, for OLL and PLL on each solve. A solve's page has every stage with its recognition (the stop
+before its first turn), its execution (the rest) and their sum; OLL and PLL also say which case it was and what they
+usually take in the session. A click goes to that stage in the replay. The cross has no recognition: it follows the start.
+Analytics tells the last layer the same way: the averages of OLL and PLL, and each case met, slowest first by
+recognition, execution or total. The average is over the solves that had to do the step: skips are left out.
+
+In every bar striped is hands still and solid is turning, as the inspection is on the timeline, so charts need no colours
+of their own; the best solve is yellow, a DNF red. The times chart is also read with the arrow keys, and Enter opens the
+solve.
+
+All of it is in what the engine sends today: `stages` of a solve, and the cases from `GET /api/analytics`, which the solve's
+page asks for too. A field for them in the solve's detail would spare that. The mock's cases are made up, so in the
+prototype a case need not match the cube beside it.
+
 ## Moving the real page over
 
 1. The engine's progress and the wording above, in the page as it looks today. Useful alone.
@@ -130,8 +146,8 @@ poorly fitting answer looks different. The confidence score is being reworked, s
 3. Base UI under dialogs, toasts, menus and Settings: `store.ts`, `actions.ts` and `keys.ts` stay as they are, which the
    prototype shows, as it runs on them unchanged.
 4. The timer: the new layout, the light, the feedback. Measure on screen with camera and engine running before it ships.
-5. The solve page, with checking; the marks in the engine.
-6. Analytics in the new look (not drawn here), then the old styles go.
+5. The solve page, with stages and checking; the marks in the engine.
+6. Analytics, then the old styles go.
 
 `web/prototype/playback/` holds copies of `player.ts` and `solve-model.ts` from the branch `playback-inspection` (the
 inspection on the timeline, the video from its start). Delete them once that is in `main`. The videos in the prototype

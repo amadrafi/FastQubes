@@ -17,6 +17,7 @@ import { type Moment, momentsOf, useMarks } from './marks';
 import { Player, SPEEDS } from './playback/player';
 import { type FilmedDetail as Detail, hasDiff, type List, type ShownMove, SolveModel } from './playback/solve-model';
 import { Reconstruction } from './reconstruction';
+import { Stages } from './stages';
 import { PenaltyControl } from './timer';
 import { css, IconButton, Segmented } from './ui';
 
@@ -78,6 +79,7 @@ function Solve({ detail: d }: { detail: Detail }) {
       </div>
       <div className="sp-side">
         <Reconstruction detail={d} player={player} model={model} check={check} setCheck={setCheck} />
+        <Stages id={d.id} player={player} model={model} stage={stage} />
         <Moves player={player} model={model} current={current} toggle={diff ? setList : null} landed={landed} moments={moments} />
         <Statistics detail={d} />
       </div>

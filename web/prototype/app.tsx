@@ -2,11 +2,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { go } from '../src/actions';
 import { api } from '../src/api';
 import { isIdle, get, phaseOf, type State, toAsk, useStore } from '../src/store';
 import type { Detail } from '../src/types';
 import { Welcome } from '../src/components/welcome';
+import { AnalyticsPage } from './analytics';
 import { Dialogs, Toasts } from './dialogs';
 import { Demo } from './demo';
 import { shine } from './light';
@@ -15,6 +15,7 @@ import { useLateFocus } from './late';
 import { useBest, useMoments } from './moments';
 import { Rail } from './rail';
 import { SolvePage } from './solve';
+import { loadAnalytics } from './stages';
 import { TimerView } from './timer';
 import { Tips } from './ui';
 
@@ -91,7 +92,7 @@ function Screens() {
       if (route.id) {
         const got = await api<Detail>('GET', `/api/solves/${route.id}`).catch(() => null);
         if (got) details.set(route.id, got);
-      }
+      } else if (route.view === 'analytics') await loadAnalytics().catch(() => {});
       if (wanted.current !== route) return;
       const before = from.current;
       from.current = route;
@@ -125,7 +126,7 @@ function Screens() {
       <main className="main">
         {shown.view === 'timer' ? <TimerView />
           : shown.view === 'solve' ? cube && <SolvePage key={shown.id} id={shown.id!} first={details.get(shown.id!) || null} />
-            : <NotDrawn />}
+            : <AnalyticsPage />}
       </main>
     </div>
   );
@@ -141,13 +142,4 @@ function timeOf(id: string, on: Route): HTMLElement | null {
 function isNewer(a: Route, b: Route) {
   const at = (r: Route) => get().solves.findIndex((s) => s.id === r.id);
   return at(a) < at(b);
-}
-
-function NotDrawn() {
-  return (
-    <section className="not-drawn">
-      <p>Analytics is not part of this prototype.</p>
-      <button className="btn" onClick={() => go('#/')}>Back to the timer</button>
-    </section>
-  );
 }
