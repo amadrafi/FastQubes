@@ -27,11 +27,11 @@ A csTimer-style timer: WCA random-state scrambles, hold space to start, any key 
 camera checks the scramble and records every solve. Click a solve to see its video next to a 3D cube,
 the moves, and the time of each CFOP stage. Analytics (key A) shows where your average solve goes: turning
 and pausing by stage, recognition, your slowest OLL and PLL cases. Reconstruct corrects the moves with the colours the camera saw
-(about 2 minutes a solve on average; Retry after a failed or unsure one, Stop to end it): every new
-solve or only the ones you pick, all on your Mac. Keys: `?`.
+(about 2 minutes a solve on average): every new solve or only the ones you pick, all on your Mac. Where the
+moves could also be others, it plays you the moment and asks. Light and dark, with Apple's Liquid Glass on a new macOS. Keys: `?`.
 
 **It still gets moves wrong.** On fast practice drills it reads 79% of moves right, and 91% after
-reconstruction. Those tests used one desk and one cube, so yours may differ. Solves it is not sure of say so.
+reconstruction. Those tests used one desk and one cube, so yours may differ. It asks you about the moments it is not sure of.
 
 ## Contributing
 

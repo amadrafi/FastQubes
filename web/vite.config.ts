@@ -10,7 +10,7 @@ const toTimer = { target: TIMER, changeOrigin: true, headers: { origin: TIMER } 
 export default defineConfig({
   plugins: [react()],
   base: '/static/',
-  build: { outDir: 'dist', assetsDir: '', target: 'safari17', assetsInlineLimit: 0 },
+  build: { outDir: 'dist', assetsDir: '', target: 'safari17', assetsInlineLimit: 0, chunkSizeWarningLimit: 700 }, // it comes from this Mac
   server: {
     host: '127.0.0.1',
     proxy: { '/api': toTimer, '/video': toTimer, '/camera.mjpg': toTimer },

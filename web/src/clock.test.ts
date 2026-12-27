@@ -40,7 +40,7 @@ test('holding, ready and waiting say what to do', () => {
 test('a result with its penalty and what was tracked', () => {
   const last = { id: 'a', moves: 52, tps: 4.13, status: 'verified' } as Summary;
   const s = snap('stopped', { inspection: 7.31, result: { time: 12.345, penalty: '+2' } });
-  expect(timerFace(s, last, 0)).toEqual({ text: '14.34', cls: '', hint: '12.34 + 2 · inspection 7.3 s · 52 moves · 4.1 TPS · verified' });
+  expect(timerFace(s, last, 0)).toEqual({ text: '14.34', cls: '', hint: '12.34 + 2 · inspection 7.3 s · 52 moves · 4.1 TPS' });
   const queue = { length: 1, current: null, stage: null, paused: false, queued: [{ id: 'a', position: 1, wait: 0 }] };
   expect(timerFace({ ...s, queue }, last, 0).hint).toContain('next in the reconstruction queue');
 });
